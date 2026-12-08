@@ -1,6 +1,7 @@
 """Deterministic upstream snapshot. Run before changing legacy functions."""
 import hashlib
 import importlib.util
+from importlib.abc import InspectLoader
 import json
 import sys
 from pathlib import Path
@@ -36,7 +37,7 @@ def snapshot(engine):
 
 if __name__ == "__main__":
     spec = importlib.util.spec_from_file_location("baseline", ROOT / "Visual_Phaser.V1.3.2.py")
-    if spec is None or spec.loader is None:
+    if spec is None or not isinstance(spec.loader, InspectLoader):
         raise RuntimeError("Could not load the Visual Phaser engine")
     engine = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(engine)

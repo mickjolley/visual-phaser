@@ -204,12 +204,12 @@ controls, validate inputs, and launch a run directly from the GUI.</p>
 <h3>Prerequisites</h3>
 <ul>
   <li>Python 3.8 or higher</li>
-  <li>wxPython 4.0 or higher</li>
+  <li>wxPython (the requirements file selects 4.2.2 on Python 3.8)</li>
   <li>pandas, numpy, openpyxl, Pillow (required by the processor)</li>
 </ul>
 
 <h3>Install wxPython</h3>
-<pre><code>pip install wxPython</code></pre>
+<pre><code>python -m pip install -r requirements-gui.txt</code></pre>
 
 <p>On Linux install the system package instead if pip fails:</p>
 <pre><code># Ubuntu / Debian
@@ -219,7 +219,7 @@ sudo apt-get install python3-wxgtk4.0
 sudo dnf install python3-wxpython4</code></pre>
 
 <h3>Install processor dependencies</h3>
-<pre><code>pip install pandas numpy openpyxl Pillow</code></pre>
+<pre><code>python -m pip install -r requirements.txt</code></pre>
 
 <!-- ────────────────── USAGE ────────────────── -->
 <h2 id="usage">Usage</h2>
@@ -235,7 +235,9 @@ sudo dnf install python3-wxpython4</code></pre>
   <li>Switch between the four tabs: <em>Paths</em>, <em>Input files</em>, <em>Generation options</em>, <em>Algorithm factors</em>.</li>
   <li>Use Browse buttons for folder paths.</li>
   <li>Enter list fields as comma-separated values (for example: <code>Alice, Bob, Carol</code>).</li>
-  <li>Leave CHROMOSOMES blank to process all 23 chromosomes.</li>
+  <li>Leave CHROMOSOMES blank for the 22 autosomes; select 23 explicitly for X.</li>
+  <li>Scroll the <em>Algorithm Factors</em> tab for backend, genetics, build, mapping and import-policy settings. Hover over a field for examples.</li>
+  <li>Enter mapping fields as Python dictionaries; leave unused mappings as <code>{}</code>. Invalid values block saving.</li>
   <li>The status bar shows <em>"Unsaved configuration changes"</em> whenever a field is modified.</li>
 </ul>
 
@@ -316,9 +318,27 @@ sudo dnf install python3-wxpython4</code></pre>
 </table>
 
 <h3 id="params-advanced">Advanced</h3>
+<p>The following fork settings are editable on the scrollable <strong>Algorithm Factors</strong> tab.
+Loading an older config fills missing settings from defaults and requires saving before Run.
+Saving preserves unrelated assignments and surrounding comments, including multiline dictionaries.</p>
 <table>
   <tr><th>Parameter</th><th>Default</th><th>Description</th></tr>
-  <tr><td><code>SCALE_FACTOR</code></td><td>0.1355</td><td>Excel column-width per pixel. Adjust if recombination points are misaligned.</td></tr>
+  <tr><td><code>WORKBOOK_BACKEND</code></td><td>offline</td><td>Offline creation and updates require no Excel. Choose com for optional desktop Excel integration.</td></tr>
+  <tr><td><code>TRACK_WIDTH_PT</code></td><td>750.0</td><td>Base chromosome width in points, multiplied by RESOLUTION.</td></tr>
+  <tr><td><code>GENETICS_PRESET</code></td><td>legacy</td><td>Original comparison algorithms; improved is opt-in.</td></tr>
+  <tr><td><code>KIT_FILES</code></td><td>{}</td><td>Kit ID to filename or full path. Example: <code>{'Moe': 'vendor_export.txt'}</code>. Does not select kits for comparison.</td></tr>
+  <tr><td><code>VCF_SAMPLES</code></td><td>{}</td><td>Kit ID to sample name in a multi-sample VCF. Example: <code>{'Moe': 'sample_1'}</code>.</td></tr>
+  <tr><td><code>INPUT_BUILD</code></td><td>From input file metadata</td><td>Saves None. Select GRCh37 only after independently verifying the input.</td></tr>
+  <tr><td><code>MAP_BUILD</code></td><td>GRCh37</td><td>Only GRCh37 is supported; independently verify custom maps.</td></tr>
+  <tr><td><code>BUILD_MARKERS</code></td><td>{}</td><td>Verified rsID to (chromosome, bp). Synthetic format example: <code>{'rsExample': (1, 12345)}</code>.</td></tr>
+  <tr><td><code>RP_MIN_SNPS</code></td><td>75</td><td>Diagnostic segment-edge SNP support, separate from automatic RP grouping tolerance.</td></tr>
+  <tr><td><code>DUPLICATE_POLICY</code></td><td>reject</td><td>Reject conflicting loci or explicitly mask them as unknown and log them.</td></tr>
+  <tr><td><code>APPEND_POLICY</code></td><td>reject</td><td>Reject changed cousin tracks or explicitly replace phaser-owned tracks.</td></tr>
+  <tr><td><code>MAX_DISPLAY_GAP_BP</code></td><td>1000000</td><td>Larger unobserved gaps remain grey in evidence tracks.</td></tr>
+</table>
+<table>
+  <tr><th>Parameter</th><th>Default</th><th>Description</th></tr>
+  <tr><td><code>SCALE_FACTOR</code></td><td>0.1355</td><td>Deprecated compatibility setting; fork layouts use TRACK_WIDTH_PT and stored column geometry.</td></tr>
   <tr><td><code>LINUX_FONT_STRING</code></td><td></td><td>Full path to a TrueType font file on Linux, required when SCALE_ON is True.</td></tr>
   <tr><td><code>NO_CALL</code></td><td>X</td><td>Character used to represent no-call alleles in phased files.</td></tr>
 </table>

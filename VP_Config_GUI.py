@@ -12,7 +12,8 @@ import sys
 import threading
 
 import wx
-from VP_Config_Resources import FIELD_DEFINITIONS
+from VP_Config_Resources import FIELD_DEFINITIONS, FORK_FIELDS
+from visual_phaser.config_editor import display_fork_value, parse_fork_value, update_assignments
 
 
 TOOLTIPS = {
@@ -410,8 +411,9 @@ class VPConfigBoaFrame(wx.Frame):
 
         self.boolGridSizer = wx.FlexGridSizer(cols=2, hgap=8, rows=14, vgap=0)
 
-        self.numericGridSizer = wx.FlexGridSizer(cols=2, hgap=8, rows=10,
+        self.numericGridSizer = wx.FlexGridSizer(cols=2, hgap=8, rows=0,
               vgap=0)
+        self.numericGridSizer.AddGrowableCol(1)
 
         self.excelFileSizer = wx.BoxSizer(orient=wx.HORIZONTAL)
         self.excelFileSizer.Add(self.excelFileNameLabel, 0, border=5,
@@ -684,9 +686,10 @@ class VPConfigBoaFrame(wx.Frame):
               pos=wx.Point(214, 323), size=wx.Size(100, 21),
               style=wx.CB_READONLY, value='True')
 
-        self.numericPanel = wx.Panel(id=wxID_VPCONFIGBOAFRAMENUMERICPANEL,
+        self.numericPanel = wx.ScrolledWindow(id=wxID_VPCONFIGBOAFRAMENUMERICPANEL,
               name='numericPanel', parent=self.configBook, pos=wx.Point(0, 0),
-              size=wx.Size(731, 517), style=wx.TAB_TRAVERSAL)
+              size=wx.Size(731, 517), style=wx.TAB_TRAVERSAL | wx.VSCROLL)
+        self.numericPanel.SetScrollRate(0, 16)
 
         self.resolutionLabel = wx.StaticText(label='RESOLUTION',
               name='resolutionLabel', parent=self.numericPanel, pos=wx.Point(13,
@@ -885,13 +888,41 @@ class VPConfigBoaFrame(wx.Frame):
         self.evilTwinsSpacerPanel.SetBackgroundColour(
               self.filesPanel.GetBackgroundColour())
         self.config_path = self._resolve_startup_config_path()
+        self._init_fork_algorithm_controls()
         self.controls = self._build_controls_map()
+        self.controls.update(self.fork_controls)
         self._loading_controls = False
         self._is_dirty = False
         self._apply_tooltips()
         self._bind_dirty_events()
         self.Centre(wx.BOTH)
         self.LoadConfig()
+
+    def _init_fork_algorithm_controls(self):
+        self.fork_controls = {}
+        for name in FORK_FIELDS:
+            definition = FIELD_DEFINITIONS[name]
+            label = wx.StaticText(self.numericPanel, label=definition['label'])
+            label.SetToolTip(name + '\n' + definition['tooltip'])
+            kind = definition['type']
+            if kind == 'choice':
+                control = wx.ComboBox(self.numericPanel, choices=definition['choices'],
+                                      style=wx.CB_READONLY, name=name)
+            elif kind == 'int_spin':
+                control = wx.SpinCtrl(self.numericPanel, min=definition['min'], max=definition['max'],
+                                      initial=definition['default'], name=name)
+            else:
+                control = wx.TextCtrl(self.numericPanel, name=name,
+                                      style=wx.TE_MULTILINE if kind == 'mapping' else 0)
+                if kind == 'mapping':
+                    control.SetMinSize(wx.Size(280, 75))
+            control.SetToolTip(name + '\n' + definition['tooltip'])
+            self._populate_control(name, control, definition['default'])
+            self.numericGridSizer.Add(label, 0, wx.ALL | wx.ALIGN_CENTER_VERTICAL, 5)
+            self.numericGridSizer.Add(control, 0, wx.ALL | wx.EXPAND, 5)
+            self.fork_controls[name] = control
+        self.numericPanel.Layout()
+        self.numericPanel.FitInside()
 
     def _bind_dirty_events(self):
         for control in self.controls.values():
@@ -950,8 +981,10 @@ class VPConfigBoaFrame(wx.Frame):
 
     def _apply_tooltips(self):
         for var_name, ctrl in self.controls.items():
-            tooltip = TOOLTIPS.get(var_name, '')
+            tooltip = TOOLTIPS.get(var_name, FIELD_DEFINITIONS.get(var_name, {}).get('tooltip', ''))
             if tooltip:
+                if var_name in FORK_FIELDS:
+                    tooltip = var_name + '\n' + tooltip
                 ctrl.SetToolTip(tooltip)
 
     def _set_status(self, message):
@@ -1000,6 +1033,8 @@ class VPConfigBoaFrame(wx.Frame):
         return [line.strip() for line in value.splitlines() if line.strip()]
 
     def _format_value(self, var_name, value):
+        if var_name in FORK_FIELDS:
+            return repr(value)
         if var_name in RAW_STRING_FIELDS:
             return repr(str(value))
         if var_name in LIST_FIELDS or var_name in LINE_LIST_FIELDS:
@@ -1013,6 +1048,8 @@ class VPConfigBoaFrame(wx.Frame):
         return repr(str(value))
 
     def _collect_control_value(self, var_name, control):
+        if var_name in FORK_FIELDS:
+            return parse_fork_value(var_name, control.GetValue())
         if var_name in KIT_LIST_FIELDS:
             return _without_placeholder_names(self._split_comma_list(control.GetValue()))
         if var_name in LIST_FIELDS:
@@ -1029,7 +1066,12 @@ class VPConfigBoaFrame(wx.Frame):
         return control.GetValue()
 
     def _populate_control(self, var_name, control, value):
-        if var_name in KIT_LIST_FIELDS:
+        if var_name in FORK_FIELDS:
+            if FIELD_DEFINITIONS[var_name]['type'] == 'int_spin':
+                control.SetValue(parse_fork_value(var_name, str(value)))
+            else:
+                control.SetValue(display_fork_value(var_name, value))
+        elif var_name in KIT_LIST_FIELDS:
             control.SetValue(', '.join(str(item) for item in _without_placeholder_names(value)))
         elif var_name in LIST_FIELDS:
             control.SetValue(', '.join(str(item) for item in value))
@@ -1043,23 +1085,8 @@ class VPConfigBoaFrame(wx.Frame):
             control.SetValue(str(value))
 
     def _update_config_lines(self, lines):
-            updated_lines = []
-            pattern = re.compile(r'^([A-Z_]+)\s*=')
-            for line in lines:
-                  match = pattern.match(line)
-                  if not match:
-                        updated_lines.append(line)
-                        continue
-
-                  var_name = match.group(1)
-                  control = self.controls.get(var_name)
-                  if control is None:
-                        updated_lines.append(line)
-                        continue
-
-                  value = self._collect_control_value(var_name, control)
-                  updated_lines.append('%s = %s\n' % (var_name, self._format_value(var_name, value)))
-            return updated_lines
+        values = {name: self._collect_control_value(name, control) for name, control in self.controls.items()}
+        return update_assignments(''.join(lines), values).splitlines(keepends=True)
 
     def _validate_comma_only_fields(self):
             fields = [
@@ -1099,19 +1126,28 @@ class VPConfigBoaFrame(wx.Frame):
 
             self._loading_controls = True
             placeholders_removed = False
+            missing_settings = False
             for var_name, control in self.controls.items():
                 if var_name in local_dict:
                     if var_name in KIT_LIST_FIELDS:
                         names = local_dict[var_name]
                         placeholders_removed |= _without_placeholder_names(names) != names
                     self._populate_control(var_name, control, local_dict[var_name])
+                else:
+                    self._populate_control(var_name, control, self._default_value_for_field(var_name))
+                    missing_settings = True
             self._loading_controls = False
 
-            self._is_dirty = placeholders_removed
-            self._set_status('Placeholder names cleared; save configuration before running'
-                             if placeholders_removed else 'Configuration loaded successfully')
+            self._is_dirty = placeholders_removed or missing_settings
+            if placeholders_removed:
+                self._set_status('Placeholder names cleared; save configuration before running')
+            elif missing_settings:
+                self._set_status('Missing settings loaded from defaults; save configuration before running')
+            else:
+                self._set_status('Configuration loaded successfully')
         except Exception as error:
             self._loading_controls = False
+            self._is_dirty = True
             self._set_status('Error loading configuration: %s' % error)
 
     def SaveConfig(self):

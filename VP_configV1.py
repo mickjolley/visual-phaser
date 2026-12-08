@@ -148,7 +148,7 @@ REPAIR_FILES = True
 # Deprecated compatibility field; new layout uses measured points.
 SCALE_FACTOR = 0.1355  # Deprecated GUI compatibility only; unused by fork layout.
 
-# Fork options. Existing GUI preserves these additional assignments on save.
+# Fork options. Editable on the GUI's Algorithm Factors tab.
 # Offline creation, cousin append and realignment work without Excel/COM.
 # Layout uses estimated column dimensions; "com" optionally measures Excel.
 WORKBOOK_BACKEND = 'offline'

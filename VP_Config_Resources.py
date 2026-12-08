@@ -237,10 +237,73 @@ FIELD_DEFINITIONS = {
         'tooltip': 'The column width per pixel factor. Default value = 0.1351.',
         'default': 0.1355,
     },
+    'WORKBOOK_BACKEND': {
+        'type': 'choice', 'label': 'Workbook backend', 'default': 'offline',
+        'choices': ['offline', 'com'],
+        'tooltip': 'Offline creation and updates require no Excel. Select com only to use installed Microsoft Excel for measurement and updates.',
+    },
+    'TRACK_WIDTH_PT': {
+        'type': 'float', 'label': 'Base track width (points)', 'default': 750.0,
+        'tooltip': 'Base chromosome track width at resolution 1. Multiplied by RESOLUTION. Example: 750.0',
+    },
+    'GENETICS_PRESET': {
+        'type': 'choice', 'label': 'Genetics preset', 'default': 'legacy',
+        'choices': ['legacy', 'improved'],
+        'tooltip': 'legacy uses the original classifier, repair and scanner. improved enables the conservative fork algorithms.',
+    },
+    'KIT_FILES': {
+        'type': 'mapping', 'label': 'Kit file overrides', 'default': {},
+        'tooltip': "Optional Python dictionary of kit ID to filename or full path. IDs must also be in a comparison list. Example: {'Moe': 'vendor_export.txt'}. Leave {} for automatic lookup.",
+    },
+    'VCF_SAMPLES': {
+        'type': 'mapping', 'label': 'VCF sample names', 'default': {},
+        'tooltip': "Optional Python dictionary selecting the sample in multi-sample VCF files. Example: {'Moe': 'sample_1'}. Leave {} for single-sample files.",
+    },
+    'INPUT_BUILD': {
+        'type': 'choice', 'label': 'Input genome build', 'default': None,
+        'choices': ['From input file metadata', 'GRCh37'],
+        'tooltip': 'Use input metadata by default. Select GRCh37 only after independently verifying files without build metadata. No genome coordinate conversion is performed.',
+    },
+    'MAP_BUILD': {
+        'type': 'choice', 'label': 'Map genome build', 'default': 'GRCh37',
+        'choices': ['GRCh37'],
+        'tooltip': 'Only GRCh37 maps are supported. Verify a custom map independently before using it.',
+    },
+    'BUILD_MARKERS': {
+        'type': 'mapping', 'label': 'Verified build markers', 'default': {},
+        'tooltip': "Optional Python dictionary of independently verified rsID to (GRCh37 chromosome, bp). Format example: {'rsExample': (1, 12345)}. The example is synthetic; use verified coordinates only.",
+    },
+    'RP_MIN_SNPS': {
+        'type': 'int_spin', 'label': 'Diagnostic RP support (SNPs)', 'default': 75,
+        'min': 0, 'max': 1000000,
+        'tooltip': 'Minimum SNP support for diagnostic segment-edge candidates. This is separate from the automatic RP grouping tolerance. Example: 75',
+    },
+    'DUPLICATE_POLICY': {
+        'type': 'choice', 'label': 'Conflicting duplicate loci', 'default': 'reject',
+        'choices': ['reject', 'unknown'],
+        'tooltip': 'reject stops on conflicting calls at a locus. unknown masks those conflicts as unknown and records them in the audit log.',
+    },
+    'APPEND_POLICY': {
+        'type': 'choice', 'label': 'Changed cousin tracks', 'default': 'reject',
+        'choices': ['reject', 'replace'],
+        'tooltip': 'reject stops when an existing cousin track has changed. replace explicitly replaces changed tracks owned by the phaser.',
+    },
+    'MAX_DISPLAY_GAP_BP': {
+        'type': 'int_spin', 'label': 'Maximum display gap (bp)', 'default': 1000000,
+        'min': 0, 'max': 2147483647,
+        'tooltip': 'Larger unobserved gaps remain grey in the evidence tracks. Example: 1000000 (one million bp).',
+    },
 }
+
+FORK_FIELDS = (
+    'WORKBOOK_BACKEND', 'TRACK_WIDTH_PT', 'GENETICS_PRESET', 'KIT_FILES',
+    'VCF_SAMPLES', 'INPUT_BUILD', 'MAP_BUILD', 'BUILD_MARKERS', 'RP_MIN_SNPS',
+    'DUPLICATE_POLICY', 'APPEND_POLICY', 'MAX_DISPLAY_GAP_BP',
+)
 
 # Section groupings for UI organization
 FIELD_SECTIONS = {
+    'Fork Algorithm Factors': list(FORK_FIELDS),
     'Paths and Directories': [
         'FILES_PATH',
         'WORKING_DIRECTORY',

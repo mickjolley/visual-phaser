@@ -21,6 +21,20 @@ A wxPython-based graphical user interface for editing the Visual Phaser `VP_conf
 
 - **Tooltips**: Context-sensitive help from the original configuration file comments displayed on mouseover
 
+The **Algorithm Factors** tab scrolls to expose the fork settings:
+`WORKBOOK_BACKEND`, `TRACK_WIDTH_PT`, `GENETICS_PRESET`, `KIT_FILES`,
+`VCF_SAMPLES`, `INPUT_BUILD`, `MAP_BUILD`, `BUILD_MARKERS`, `RP_MIN_SNPS`,
+`DUPLICATE_POLICY`, `APPEND_POLICY`, and `MAX_DISPLAY_GAP_BP`.
+Choices use dropdowns; numeric fields validate their ranges. The three mapping
+fields accept Python dictionary literals and show examples in their tooltips.
+Leave mappings as `{}` when unused. **From input file metadata** saves
+`INPUT_BUILD = None`; select GRCh37 only after independently verifying the input.
+
+Loading an older config supplies defaults for missing fields and requires saving
+before Run. Saving adds the missing assignments and preserves unrelated settings
+and surrounding comments, including when existing dictionaries span several lines.
+Invalid field values block saving without changing the file.
+
 - **Load/Save**:
   - Load configuration from any VP_configV1.py file
   - Save configuration back to file
@@ -30,14 +44,14 @@ A wxPython-based graphical user interface for editing the Visual Phaser `VP_conf
 
 ### Prerequisites
 
-- Python 3.7 or higher
-- wxPython 4.0 or higher
+- Python 3.8 or higher
+- wxPython (the requirements file selects 4.2.2 on Python 3.8)
 
 ### Setup
 
 1. Install wxPython:
 ```bash
-pip install wxPython>=4.0.0
+python -m pip install -r requirements-gui.txt
 ```
 
 2. Navigate to the visual-phaser directory:

@@ -12,6 +12,7 @@ an earlier branch of these tests unmergeable the moment the shipped engine was
 renamed, and the point of a regression test is to survive that.
 """
 import importlib.util
+from importlib.abc import InspectLoader
 import os
 import re
 import sys
@@ -49,7 +50,7 @@ def _load_engine():
     os.environ.pop("VP_CONFIG_PATH", None)
     try:
         spec = importlib.util.spec_from_file_location("visual_phaser_engine", ENGINE_PATH)
-        if spec is None or spec.loader is None:
+        if spec is None or not isinstance(spec.loader, InspectLoader):
             raise RuntimeError(f"Could not load engine from {ENGINE_PATH}")
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)

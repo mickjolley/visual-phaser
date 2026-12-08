@@ -22,8 +22,40 @@ python -m pytest -q
 python Visual_Phaser.V1.3.2.py VP_configV1.py
 ```
 
-The existing `VP_Config_GUI.py` remains the configuration editor (requires
-wxPython separately). Additional fork assignments are preserved when it saves.
+To run the three local GRCh37 sibling sample files in `C:\temp\Visual-phaser`
+with the installed Python 3.12, use this from the repository folder in
+**Windows Command Prompt**. The launcher detects the input names automatically
+and creates the workbook offline:
+
+```cmd
+"C:\Users\rjs\AppData\Local\Programs\Python\Python312\python.exe" tools\run_local_siblings.py "C:\temp\Visual-phaser" --output "local-output\sample-run" --build GRCh37
+```
+
+The workbook is `local-output\sample-run\local_siblings_reference.xlsx`.
+Use a new output folder for each fresh sibling run.
+
+The existing `VP_Config_GUI.py` remains the configuration editor. Install its
+optional dependency with `python -m pip install -r requirements-gui.txt`.
+Additional fork assignments are preserved when it saves.
+
+Python 3.8 remains a compatibility target. The requirements files select
+NumPy 1.24.4, pandas 2.0.3, Pillow 10.4.0 and pytest 8.3.5 on Python 3.8;
+the optional GUI selects wxPython 4.2.2 and optional Windows COM selects
+pywin32 311. Newer interpreters retain their existing dependency ranges.
+Use `requirements-dev.txt` for installation and tests on Python 3.8;
+`requirements-tested-py312.txt` records only the local Python 3.12 environment
+and must not be used on 3.8. The Windows CI matrix includes Python 3.8 import
+and synthetic test checks. Local verification uses Python 3.12; a passing
+test run under actual Python 3.8, locally or in CI, is required to confirm runtime compatibility. These checks
+do not certify Excel 2010/2024 or native GUI interaction.
+
+To install the test dependencies and validate with Python 3.8, run this from
+the repository folder in **Windows Command Prompt**, with Python 3.8 and the
+Windows Python launcher (`py`) installed:
+
+```cmd
+py -3.8 -m pip install -r requirements-dev.txt && py -3.8 -m pytest -q
+```
 
 During development, the repository-root `VP_configV1.py` is authoritative. Both
 Python entry points default to that file regardless of the working directory;

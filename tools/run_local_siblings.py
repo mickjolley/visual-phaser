@@ -1,6 +1,7 @@
 """Run consented local sibling inputs without modifying or uploading source DNA."""
 import argparse
 import importlib.util
+from importlib.abc import InspectLoader
 import json
 import re
 from pathlib import Path
@@ -45,7 +46,7 @@ def main():
     cfg.INPUT_BUILD, cfg.WORKBOOK_BACKEND = args.build, args.backend
     cfg.GENETICS_PRESET = args.genetics_preset
     spec = importlib.util.spec_from_file_location("vp_local_validation", ROOT / "Visual_Phaser.V1.3.2.py")
-    if spec is None or spec.loader is None:
+    if spec is None or not isinstance(spec.loader, InspectLoader):
         raise RuntimeError("Could not load the Visual Phaser engine")
     engine = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(engine)

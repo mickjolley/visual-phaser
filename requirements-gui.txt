@@ -1,0 +1,4 @@
+# Optional configuration editor; Windows Python 3.8 wheels exist for 4.2.2.
+-r requirements.txt
+wxPython==4.2.2; python_version < '3.9'
+wxPython>=4.2.2,<5; python_version >= '3.9'

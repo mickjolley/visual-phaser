@@ -1,4 +1,5 @@
 import importlib.util
+from importlib.abc import InspectLoader
 import json
 from pathlib import Path
 
@@ -231,7 +232,7 @@ def test_unknown_gap_edges_are_informative_bounded_and_review_only():
 def test_named_legacy_golden(vp):
     path = Path(__file__).parent / "fixtures" / "generate_baseline.py"
     spec = importlib.util.spec_from_file_location("generator", path)
-    assert spec is not None and spec.loader is not None
+    assert spec is not None and isinstance(spec.loader, InspectLoader)
     generator = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(generator)
     from types import SimpleNamespace

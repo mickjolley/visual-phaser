@@ -44,9 +44,10 @@ def _load_runtime_config_module():
         override_path = str(default_config_path(__file__))
 
     import importlib.util
+    from importlib.abc import InspectLoader
     cfg_path = os.path.abspath(override_path)
     spec = importlib.util.spec_from_file_location('VP_configV1_runtime', cfg_path)
-    if spec is None or spec.loader is None:
+    if spec is None or not isinstance(spec.loader, InspectLoader):
         raise RuntimeError(f'Could not load config file: {cfg_path}')
     cfg_module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(cfg_module)
