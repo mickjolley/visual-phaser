@@ -4,6 +4,7 @@ import hashlib
 from itertools import combinations
 import json
 from pathlib import Path
+from typing import Any
 import shutil
 import sys
 import time
@@ -26,7 +27,8 @@ from .offline import update_offline
 BUNDLED_MAP_HASH = "dca74d57b790302cd628e20b7c98ffecf0e6fda7a4094409e45ca600ef1d5f96"
 
 
-def setting(cfg, key, default=None):
+def setting(cfg: object, key: str, default: Any = None) -> Any:
+    """Read a dynamically typed setting from the user's Python configuration."""
     return getattr(cfg, key, default)
 
 
@@ -66,11 +68,12 @@ def compare_pair(pair, chrom, dna, cfg, map_bp, map_cm, engine):
               "segments": [], "repair_log": [], "candidates": [], "states": []}
     if frame.empty:
         return result
-    args = [frame[k].to_numpy() for k in ("allele1_1", "allele2_1", "allele1_2", "allele2_2")]
+    alleles = tuple(frame[k].to_numpy() for k in ("allele1_1", "allele2_1", "allele1_2", "allele2_2"))
     preset = setting(cfg, "GENETICS_PRESET", "legacy")
     if preset not in ("improved", "legacy"):
         raise ValueError("GENETICS_PRESET must be improved or legacy")
-    frame["match"] = (engine.legacy_classify if preset == "legacy" else classify)(*args, setting(cfg, "NO_CALL", "X"))
+    a, b, c, d = alleles
+    frame["match"] = (engine.legacy_classify if preset == "legacy" else classify)(a, b, c, d, setting(cfg, "NO_CALL", "X"))
     result["raw_states"] = [[int(p), str(s)] for p, s in zip(frame.position, frame["match"])]
     if setting(cfg, "REPAIR_FILES", True):
         if preset == "legacy":

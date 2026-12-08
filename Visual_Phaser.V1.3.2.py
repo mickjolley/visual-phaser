@@ -97,7 +97,7 @@ def _looks_like_vcf(file_path):
 
     return False
 
-def _parse_vcf_file(file_path):
+def _legacy_parse_vcf_file(file_path):
     header_columns = None
     separator = '\t'
 
@@ -273,7 +273,7 @@ def _pick_column(columns, aliases):
             return normalized[alias]
     return None
 
-def agnostic_load_individual_dna(ind, files_path, no_call_val, return_error=False):
+def _legacy_load_individual_dna(ind, files_path, no_call_val, return_error=False):
     """
     Loads and pre-processes DNA for one individual from any supported raw DNA file.
     This parser is delimiter-agnostic (CSV/TAB) and schema-agnostic for common
@@ -361,7 +361,7 @@ def agnostic_load_individual_dna(ind, files_path, no_call_val, return_error=Fals
         return ind, None, last_error
     return ind, None
 
-def apply_conditions_vectorized(al1x, al2x, al1y, al2y, no_call_val):
+def legacy_classify(al1x, al2x, al1y, al2y, no_call_val):
     """
     Determines the match type (HIR, FIR, NIR) for a set of alleles using vectorized operations.
     - Limegreen: Fully Identical (Both alleles match on both chromosomes).
@@ -465,7 +465,7 @@ def check_map_coverage(chrom, positions, dmap_positions):
         f"against a clamped boundary value and will be understated."
     )
 
-def scan_genomes_optimized(dm, chrom, hir_cutoff, fir_cutoff, hir_snp_min, fir_snp_min, mm_dist, dmap_positions, dmap_cms):
+def legacy_scan(dm, chrom, hir_cutoff, fir_cutoff, hir_snp_min, fir_snp_min, mm_dist, dmap_positions, dmap_cms):
     """
     Identifies contiguous segments of matching DNA (HIR and FIR).
     Uses a genetic map (min_map.txt) to calculate distances in centiMorgans (cM).
@@ -561,7 +561,7 @@ def scan_genomes_optimized(dm, chrom, hir_cutoff, fir_cutoff, hir_snp_min, fir_s
 
     return pd.DataFrame(dx), pd.DataFrame(ds)
 
-def repair_files_optimized(dm, fir_snp_min, mm_dist):
+def legacy_repair(dm, fir_snp_min, mm_dist):
     """
     Noise reduction: smooths over isolated mismatches or small segments.
     - Fills small gaps in limegreen segments.
@@ -653,8 +653,8 @@ def get_dplot_optimized(q, dtot, dxtot, dstot, pair_name, chrom_true_size, resol
         dplot_final = pd.DataFrame({'match': 'grey', 'bar': 'grey', 'position': np.linspace(0, chr_len, target_res + 1)})
         fracts = (dplot['position'].values / chr_len * target_res).round().astype(int)
         valid = (fracts >= 0) & (fracts <= target_res)
-        dplot_final.loc[fracts[valid], 'match'] = dplot['match'].values[valid]
-        dplot_final.loc[fracts[valid], 'bar'] = dplot['bar'].values[valid]
+        dplot_final.loc[fracts[valid], 'match'] = dplot['match'].to_numpy()[valid]
+        dplot_final.loc[fracts[valid], 'bar'] = dplot['bar'].to_numpy()[valid]
         dplot = dplot_final
 
     return dplot, rps, rnames
@@ -1006,10 +1006,7 @@ def export_segments(segments, working_directory, excel_file_name, run_parameters
           f"{os.path.basename(painter_path)}, {os.path.basename(json_path)}", flush=True)
     return written
 
-# Retain exact upstream genetic functions for the explicit comparison preset.
-legacy_classify = apply_conditions_vectorized
-legacy_scan = scan_genomes_optimized
-legacy_repair = repair_files_optimized
+# The legacy_* definitions above retain the upstream comparison preset.
 
 
 def apply_conditions_vectorized(al1x, al2x, al1y, al2y, no_call_val):

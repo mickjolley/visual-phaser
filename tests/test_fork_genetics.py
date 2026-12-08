@@ -22,7 +22,8 @@ def run_scan(df, minimum=0, cutoff=0, mm=1000, map_bp=(0, 10000000), map_cm=(0, 
     ("AX", "AG", "grey"), ("XA", "AG", "grey"), ("AG", "GX", "grey"), ("AG", "XG", "grey"),
     ("AA", "CC", "crimson"), ("CC", "CC", "limegreen"), ("AC", "CG", "yellow")])
 def test_ibs_multiset(left, right, expected):
-    assert classify(*[np.array([x]) for x in left+right])[0] == expected
+    a, b, c, d = (np.array([x]) for x in left+right)
+    assert classify(a, b, c, d)[0] == expected
 
 
 def test_exact_cutoffs_terminal_and_map_precision():
@@ -230,6 +231,7 @@ def test_unknown_gap_edges_are_informative_bounded_and_review_only():
 def test_named_legacy_golden(vp):
     path = Path(__file__).parent / "fixtures" / "generate_baseline.py"
     spec = importlib.util.spec_from_file_location("generator", path)
+    assert spec is not None and spec.loader is not None
     generator = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(generator)
     from types import SimpleNamespace

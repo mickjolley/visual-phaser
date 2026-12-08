@@ -2,6 +2,7 @@
 import bisect
 from itertools import accumulate
 import math
+from typing import Sequence, TypeVar
 from PIL import Image, ImageDraw, ImageFont
 from .coordinates import piecewise_x
 
@@ -19,9 +20,12 @@ def state_intervals(frame, max_gap_bp=1000000):
     return rows
 
 
+Interval = TypeVar("Interval", bound=Sequence)
+
+
 class IntervalIndex:
     """Find overlapping intervals without rescanning a whole chromosome per tile."""
-    def __init__(self, rows):
+    def __init__(self, rows: Sequence[Interval]):
         self.rows = sorted(rows, key=lambda r: r[0])
         self.starts = [r[0] for r in self.rows]
         self.prefix_ends = list(accumulate((r[1] for r in self.rows), max))

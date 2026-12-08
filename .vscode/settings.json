@@ -1,5 +1,8 @@
 {
-  "python.defaultInterpreterPath": "${workspaceFolder}/.venv",
+  "python.defaultInterpreterPath": "C:/Users/rjs/AppData/Local/Programs/Python/Python312/python.exe",
+  "python.useEnvironmentsExtension": false,
+  "python.terminal.activateEnvironment": false,
+  "python.createEnvironment.trigger": "off",
   "python.analysis.extraPaths": ["${workspaceFolder}", "${workspaceFolder}/tests"],
   "python.analysis.diagnosticMode": "workspace"
 }

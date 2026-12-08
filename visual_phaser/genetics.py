@@ -147,18 +147,22 @@ def scan(frame, chrom, hir_cutoff, fir_cutoff, hir_min, fir_min, mm_kb, position
                 bridges.append({"start": int(bp[current[-1]]), "end": int(bp[i]),
                                 "conflict_bp": int(bp[pending])})
             current.append(i)
-            if pending is not None and len(current) - before > max(1, hir_min):
-                if bridges and bridges[-1]["conflict_bp"] == int(bp[pending]):
-                    bridges[-1]["recovery_support_snps"] = len(current) - before
-                pending, before = None, None
+            if pending is not None:
+                assert before is not None
+                if len(current) - before > max(1, hir_min):
+                    if bridges and bridges[-1]["conflict_bp"] == int(bp[pending]):
+                        bridges[-1]["recovery_support_snps"] = len(current) - before
+                    pending, before = None, None
         elif current:
             if pending is not None and bp[i] - bp[pending] <= mm_kb * 1000:
+                assert before is not None
                 emit("HIR", current[:before], [b for b in bridges if b["end"] <= bp[current[before-1]]])
                 current, pending, before, bridges = [], None, None, []
             else:
                 pending, before = i, len(current)
         previous = i
     if pending is not None and len(informative) and state[informative[-1]] == "crimson":
+        assert before is not None
         emit("HIR", current[:before], [b for b in bridges if b["end"] <= bp[current[before-1]]])
     else:
         emit("HIR", current, bridges)

@@ -333,8 +333,8 @@ def get_roh_dplot(dna_df, roh_segments_df, chrom_true_size, resolution, linear_c
         dplot_final = pd.DataFrame({'match': 'grey', 'bar': 'grey', 'position': np.linspace(0, chr_len, target_res + 1)})
         fracts = (dplot['position'].values / chr_len * target_res).round().astype(int)
         valid = (fracts >= 0) & (fracts <= target_res)
-        dplot_final.loc[fracts[valid], 'match'] = dplot['match'].values[valid]
-        dplot_final.loc[fracts[valid], 'bar'] = dplot['bar'].values[valid]
+        dplot_final.loc[fracts[valid], 'match'] = dplot['match'].to_numpy()[valid]
+        dplot_final.loc[fracts[valid], 'bar'] = dplot['bar'].to_numpy()[valid]
         dplot = dplot_final
 
     return dplot

@@ -36,6 +36,8 @@ def snapshot(engine):
 
 if __name__ == "__main__":
     spec = importlib.util.spec_from_file_location("baseline", ROOT / "Visual_Phaser.V1.3.2.py")
+    if spec is None or spec.loader is None:
+        raise RuntimeError("Could not load the Visual Phaser engine")
     engine = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(engine)
     data = snapshot(engine)

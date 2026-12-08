@@ -11,14 +11,15 @@ workbook updates. It does not name grandparents or prove triangulation.
 **Offline creation, cousin imports and realignment work without Microsoft Excel.**
 Optional Excel COM integration remains uncertified on Excel 2010/2024.
 
-Install in a local virtual environment (Python >=3.8,<3.14; locally tested on
-3.12.10):
+This local fork uses the installed Python 3.12 at
+`C:\Users\rjs\AppData\Local\Programs\Python\Python312\python.exe`, without a
+virtual environment. The commands below assume `python` resolves to that
+executable (check with `python -c "import sys; print(sys.executable)"`).
 
 ```powershell
-python -m venv .venv
-.\.venv\Scripts\python -m pip install -r requirements-dev.txt
-.\.venv\Scripts\python -m pytest -q
-.\.venv\Scripts\python Visual_Phaser.V1.3.2.py VP_configV1.py
+python -m pip install -r requirements-dev.txt
+python -m pytest -q
+python Visual_Phaser.V1.3.2.py VP_configV1.py
 ```
 
 The existing `VP_Config_GUI.py` remains the configuration editor (requires
@@ -34,11 +35,13 @@ the root source during packaging. Packaged apps use the editable config beside
 their executable. To refresh just the existing release defaults:
 
 ```powershell
-.\.venv\Scripts\python tools/stage_release_config.py
+python tools/stage_release_config.py
 ```
 
-Set paths and comparison lists as before. Use `KIT_FILES = {'stable-ID': 'file.csv'}`
-to separate IDs from filenames. Each ID must resolve to exactly one distinct file.
+Set paths and comparison lists as described in the Configuration Guide below.
+`KIT_FILES` is an optional file lookup override; leave it as `{}` when your files
+follow the `_raw_dna` naming convention. It does not add to or replace `SIBLINGS`
+or any other comparison list. Each selected ID must resolve to exactly one distinct file.
 Files must declare GRCh37, or be independently verified before explicitly
 setting `INPUT_BUILD = 'GRCh37'`. Two pinned build markers provide an independent
 sanity check when present; extend them with trusted `BUILD_MARKERS`. VCF needs sample GT; multi-sample files
@@ -75,8 +78,8 @@ uses the offline backend, not the Excel automation interface.
 explicit BP edits before running:
 
 ```powershell
-.\.venv\Scripts\python Visual_Phaser.V1.3.2.py VP_configV1.py --realign 1
-.\.venv\Scripts\python Visual_Phaser.V1.3.2.py VP_configV1.py --realign all
+python Visual_Phaser.V1.3.2.py VP_configV1.py --realign 1
+python Visual_Phaser.V1.3.2.py VP_configV1.py --realign all
 ```
 
 Realignment rebuilds fork-owned continuous graphics and aligns RP columns while
@@ -180,9 +183,11 @@ default chromosome selection, unknown calls, and workbook updates.
 3. Data Preparation
 
  Tab-delimited .txt files and comma-sparated .csv files may be used.
-   - Rename file, placing "_raw_dna" immediately after the name.
+   - For automatic file lookup, rename the file, placing "_raw_dna" immediately after the name.
      Example "37_H_Fred_Chrom_Autoso_2024477.csv" is renamed "37_H_Fred_raw_dnaChrom_Autoso_2024477.csv".
      In the Input Files tab enter the siblings (or cousins) as Fred, Joe, Susan.
+     Alternatively, use the optional KIT_FILES mapping described in the Configuration Guide
+     to keep the original filenames.
    - Supported Sources: Specifically optimized for AncestryDNA , 23andMe and other
       non- Ancestry exports.
 
@@ -203,13 +208,47 @@ default chromosome selection, unknown calls, and workbook updates.
    - MAP_PATH: The folder containing min_map.txt.
 
   Comparison Lists
-   - SIBLINGS: Comma-separated list of individuals to be compared against one another.
+   - SIBLINGS: Kit IDs of the siblings to compare against one another. In the Python
+     config, use a list such as `SIBLINGS = ['Alice', 'Bob']`; in the GUI, enter
+     comma-separated names. Every unique sibling pair is compared.
    - PHASED_FILES: Comma-separated names of the individuals in phased files (usually derived from
      parent/child comparisons).
    - COUSINS: Comma-separated names of the individuals to be compared against the sibling list in an existing
      project.
    - EVIL_TWINS: Comma-separated names of the individuals representing the non-matching side of a
      phased individual.
+
+  Finding DNA Files: SIBLINGS versus KIT_FILES
+
+  The comparison lists select **who to compare**. `KIT_FILES` optionally specifies
+  **which file to load for each kit ID**. It neither adds IDs to nor replaces any
+  comparison list. An ID listed only in `KIT_FILES` is not selected for comparison.
+
+  Leave `KIT_FILES = {}` for automatic lookup in `FILES_PATH`. For example,
+  `SIBLINGS = ['Alice', 'Bob']` can use `Alice_raw_dna.txt` and `Bob_raw_dna.txt`.
+  The prefix before `_raw_dna` must equal the kit ID or end with an underscore
+  followed by the kit ID (for example, `37_H_Alice_raw_dna.txt`). Matching is
+  case-sensitive, and each selected ID must match exactly one file.
+
+  Use `KIT_FILES` if you want to keep original filenames, select a file outside
+  `FILES_PATH`, or resolve ambiguous automatic matches. Dictionary keys must match
+  the IDs in your comparison lists. Relative filenames are resolved under
+  `FILES_PATH`; full paths can point elsewhere. For example:
+
+```python
+SIBLINGS = ['Alice', 'Bob']
+KIT_FILES = {'Alice': 'vendor_export_123.txt'}
+```
+
+  This still compares only Alice and Bob. Alice uses `vendor_export_123.txt` in
+  `FILES_PATH`; Bob uses automatic lookup. Adding `'Charlie': 'charlie.csv'` to
+  `KIT_FILES` would not include Charlie in the comparisons. The same mapping can
+  supply files for IDs in `COUSINS`, `PHASED_FILES`, and `EVIL_TWINS`. Each loaded
+  kit ID must use a distinct file.
+
+  When appending cousins to an existing workbook, the sibling IDs come from that
+  workbook's saved project metadata, rather than the current `SIBLINGS` setting.
+  `KIT_FILES` can still specify where to load those siblings' files.
 
   Genetic Cutoffs
    - HIR_CUTOFF: Minimum segment length (in cM) for Half-Identical segments (Default:

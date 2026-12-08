@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from dataclasses import asdict
 import json
 from pathlib import Path
+from typing import Any
 import shutil
 import tempfile
 import zipfile
@@ -21,11 +22,12 @@ from .render import chromosome_image, scale_image
 BOUNDARY_SHEET = "VP Boundaries"
 CANDIDATE_SHEET = "VP Candidates"
 TABLE_COLUMN_WIDTHS = (5, 11, 12, 11, 13, 14)
-TABLE_BORDER = Border(**{side: Side(style="thin") for side in ("left", "right", "top", "bottom")})
+TABLE_BORDER = Border(left=Side(style="thin"), right=Side(style="thin"),
+                      top=Side(style="thin"), bottom=Side(style="thin"))
 
 
 def boundary_rows(project):
-    rows = [["Chromosome", "RP ID", "BP (editable)", "Review / notes", "Worksheet boundary column"]]
+    rows: list[list[Any]] = [["Chromosome", "RP ID", "BP (editable)", "Review / notes", "Worksheet boundary column"]]
     for chrom, data in sorted(project["chromosomes"].items(), key=lambda x: int(x[0])):
         for i, bp in enumerate(data["boundaries"]):
             rows.append([int(chrom), data["boundary_ids"][i], bp, "terminal" if i in (0, len(data["boundaries"])-1) else "unreviewed", get_column_letter(8+i)])
@@ -47,8 +49,11 @@ def candidate_rows(project):
 def initial_workbook(path, project):
     """Only new files use openpyxl save. Offline geometry is explicitly unverified."""
     wb = Workbook()
-    wb.remove(wb.active)
-    normal = next(s for s in wb._named_styles if s.name == "Normal")
+    active = wb.active
+    assert active is not None
+    wb.remove(active)
+    # openpyxl exposes the Normal style only through this internal collection.
+    normal = getattr(wb, "_named_styles")["Normal"]
     normal.font = Font(name="Calibri", size=11)
     labels = project.get("kit_labels", {})
     for chrom, data in sorted(project["chromosomes"].items(), key=lambda x: int(x[0])):
@@ -365,7 +370,7 @@ def update_com(path, project, selected=None, realign=False):
                 if title not in titles:
                     report = wb.Worksheets.Add(After=wb.Worksheets(wb.Worksheets.Count))
                     report.Name = title
-                    rows = [["Chr", "Pair ID", "Pair", "Status / Type", "Start bp", "End bp", "SNPs", "cM"]]
+                    rows: list[list[Any]] = [["Chr", "Pair ID", "Pair", "Status / Type", "Start bp", "End bp", "SNPs", "cM"]]
                     for status in run["statuses"]:
                         track = project["chromosomes"][str(status["chromosome"])]["tracks"].get(status["pair_id"])
                         rows.append([status["chromosome"], status["pair_id"], track["label"] if track else "",
@@ -392,6 +397,6 @@ def snapshot_workbook(path):
                            "merged": sorted(str(x) for x in ws.merged_cells.ranges),
                            "freeze": ws.freeze_panes,
                            "widths": {k: v.width for k, v in ws.column_dimensions.items()},
-                           "images": len(ws._images)} for ws in wb}
+                           "images": len(getattr(ws, "_images"))} for ws in wb}
     finally:
         wb.close()

@@ -16,6 +16,8 @@ from visual_phaser.runner import run
 
 def main():
     spec = importlib.util.spec_from_file_location("vp_benchmark", ROOT / "Visual_Phaser.V1.3.2.py")
+    if spec is None or spec.loader is None:
+        raise RuntimeError("Could not load the Visual Phaser engine")
     engine = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(engine)
     with tempfile.TemporaryDirectory(prefix="vp-benchmark-") as folder:

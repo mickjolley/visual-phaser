@@ -43,8 +43,10 @@ def edited_project(tmp_path, vp):
             root = ET.fromstring(parts[part])
             for i, anchor in enumerate(root):
                 row = anchor.find("x:from/x:row", NS)
-                if row is not None and int(row.text) < 10:
-                    anchor.find(".//x:cNvPr", NS).set("name", "VP_fixture_"+str(i))
+                if row is not None and row.text is not None and int(row.text) < 10:
+                    properties = anchor.find(".//x:cNvPr", NS)
+                    assert properties is not None
+                    properties.set("name", "VP_fixture_"+str(i))
             parts[part] = serialize(root, parts[part])
     parts["customXml/user-data.xml"] = b"<user-data>preserve exactly</user-data>"
     with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as z:
@@ -62,6 +64,7 @@ def assert_manual_content(path):
     try:
         ws = wb["Chr1"]
         assert ws["H60"].value == "=SUM(1,2)"
+        assert ws["H60"].comment is not None
         assert ws["H60"].comment.text == "manual comment"
         assert ws["H60"].fill.fgColor.rgb == "00ABCDEF"
         assert ws.row_dimensions[60].height == 31
@@ -69,7 +72,7 @@ def assert_manual_content(path):
         assert ws["J61"].value == "manual merged note"
         assert wb["VP Boundaries"]["D2"].value == "manual boundary note"
         assert wb["VP Candidates"]["K2"].value == "reviewed by user"
-        assert any(im.anchor._from.row == 69 for im in ws._images)
+        assert any(im.anchor._from.row == 69 for im in getattr(ws, "_images"))
         assert all(c.alignment.horizontal == "left" for c in ws[2] if isinstance(c.value, int))
     finally: wb.close()
     assert members(path)["customXml/user-data.xml"] == b"<user-data>preserve exactly</user-data>"
@@ -95,7 +98,7 @@ def test_offline_append_preserves_manual_parts_and_repeated_import_is_idempotent
     wb = load_workbook(path)
     try:
         assert wb["Chr1"].column_dimensions["H"].width == 27
-        assert len(wb["Chr1"]._images) == 8  # 6 pairs, ruler, manual image
+        assert len(getattr(wb["Chr1"], "_images")) == 8  # 6 pairs, ruler, manual image
     finally: wb.close()
     run(cfg, vp)
     project = read_metadata(path)
@@ -110,7 +113,9 @@ def test_offline_realign_reads_bp_edits_preserves_manual_content_and_other_chrom
     # Change the explicit BP value directly, preserving all fixture features.
     before = members(path); sheets = sheet_map(before)
     boundary = ET.fromstring(before[sheets["VP Boundaries"]])
-    boundary.find("s:sheetData/s:row[@r='3']/s:c[@r='C3']/s:v", NS).text = "2100000"
+    boundary_value = boundary.find("s:sheetData/s:row[@r='3']/s:c[@r='C3']/s:v", NS)
+    assert boundary_value is not None
+    boundary_value.text = "2100000"
     before[sheets["VP Boundaries"]] = serialize(boundary, before[sheets["VP Boundaries"]])
     with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as z:
         for name, value in before.items(): z.writestr(name, value)

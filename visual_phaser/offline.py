@@ -1,5 +1,6 @@
 """Update owned XLSX content without Excel or an openpyxl workbook save."""
 from copy import deepcopy
+from decimal import Decimal
 from io import BytesIO
 import math
 import os
@@ -7,12 +8,14 @@ from pathlib import Path
 import posixpath
 import re
 import tempfile
+from typing import Sequence
 from uuid import uuid4
 import xml.etree.ElementTree as ET
 import zipfile
 
 from openpyxl import load_workbook
 from openpyxl.utils import column_index_from_string, get_column_letter
+from openpyxl.utils.cell import coordinate_from_string
 
 from .project import METADATA_SHEET, encode_metadata, validate_xlsx
 from .render import chromosome_image, scale_image
@@ -29,6 +32,14 @@ NS = {"s": S, "r": R, "x": X, "a": A}
 
 def q(name, namespace=S):
     return "{"+namespace+"}"+name
+
+
+def require_child(root: ET.Element, path: str) -> ET.Element:
+    """Reject malformed OOXML instead of assuming a required element exists."""
+    child = root.find(path)
+    if child is None:
+        raise ValueError("Workbook is missing required XML element: " + path)
+    return child
 
 
 def serialize(root, original=None):
@@ -61,7 +72,7 @@ def sheet_map(parts):
     relations = {r.get("Id"): resolve("xl/workbook.xml", r.get("Target"))
                  for r in ET.fromstring(parts["xl/_rels/workbook.xml.rels"])}
     return {sheet.get("name"): relations[sheet.get(q("id", R))]
-            for sheet in ET.fromstring(parts["xl/workbook.xml"]).find(q("sheets"))}
+            for sheet in require_child(ET.fromstring(parts["xl/workbook.xml"]), q("sheets"))}
 
 
 def insert_sheet_child(root, child):
@@ -83,7 +94,7 @@ def row_node(root, row):
     existing = data.find("s:row[@r='%s']" % row, NS)
     if existing is None:
         existing = ET.Element(q("row"), r=str(row))
-        offset = next((i for i, node in enumerate(data) if int(node.get("r")) > row), len(data))
+        offset = next((i for i, node in enumerate(data) if int(node.attrib["r"]) > row), len(data))
         data.insert(offset, existing)
     return existing
 
@@ -95,7 +106,7 @@ def set_cell(root, row, col, value, style=None):
     if cell is None:
         cell = ET.Element(q("c"), r=address)
         offset = next((i for i, node in enumerate(parent) if node.tag == q("c") and
-                       column_index_from_string(re.sub(r"\d", "", node.get("r"))) > col), len(parent))
+                       column_index_from_string(re.sub(r"\d", "", node.attrib["r"])) > col), len(parent))
         parent.insert(offset, cell)
     for child in list(cell):
         if child.tag in (q("v"), q("f"), q("is")):
@@ -132,7 +143,7 @@ def update_dimension(root):
     cells = root.findall("s:sheetData/s:row/s:c", NS)
     if not cells:
         return
-    maxrow = max(int(re.search(r"\d+$", c.get("r"))[0]) for c in cells)
+    maxrow = max(coordinate_from_string(c.attrib["r"])[1] for c in cells)
     maxcol = max(column_index_from_string(re.sub(r"\d", "", c.get("r"))) for c in cells)
     dimension = root.find(q("dimension"))
     if dimension is not None:
@@ -144,7 +155,7 @@ def column_widths(root, count):
     default = float(format_node.get("defaultColWidth", "8.43")) if format_node is not None else 8.43
     widths = [default]*count
     for col in root.findall("s:cols/s:col", NS):
-        for i in range(max(8, int(col.get("min"))), min(7+count, int(col.get("max")))+1):
+        for i in range(max(8, int(col.attrib["min"])), min(7+count, int(col.attrib["max"]))+1):
             if col.get("hidden") in ("1", "true"):
                 raise ValueError("Hidden RP columns cannot be aligned; unhide them first")
             widths[i-8] = float(col.get("width", str(default)))
@@ -160,7 +171,7 @@ def set_widths(root, widths):
         insert_sheet_child(root, cols)
     attributes = [{} for _ in widths]
     for col in list(cols):
-        lo, hi = int(col.get("min")), int(col.get("max"))
+        lo, hi = int(col.attrib["min"]), int(col.attrib["max"])
         if hi < 8 or lo > 7+len(widths):
             continue
         for index in range(max(lo, 8), min(hi, 7+len(widths))+1):
@@ -173,7 +184,7 @@ def set_widths(root, widths):
     for i, width in enumerate(widths, 8):
         attrs = dict(attributes[i-8], min=str(i), max=str(i), width=str(width), customWidth="1")
         cols.append(ET.Element(q("col"), attrs))
-    cols[:] = sorted(cols, key=lambda col: int(col.get("min")))
+    cols[:] = sorted(cols, key=lambda col: int(col.attrib["min"]))
 
 
 def read_edits(path, project, selected, realign):
@@ -181,27 +192,39 @@ def read_edits(path, project, selected, realign):
     try:
         boundary_values = list(wb[BOUNDARY_SHEET].values)
         for row in boundary_values[1:]:
-            if any(isinstance(row[i], str) and row[i].startswith("=") for i in (1, 2, 4) if i < len(row)):
+            if any(isinstance(value, str) and value.startswith("=")
+                   for i, value in enumerate(row) if i in (1, 2, 4)):
                 raise ValueError("Boundary IDs/BP/column formulas are not permitted; enter explicit values")
         for chrom in selected:
-            edits = [(r[1], r[2], r[4] if len(r) > 4 else None) for r in boundary_values[1:]
-                     if r[0] is not None and int(r[0]) == int(chrom)]
+            edits = []
+            for row in boundary_values[1:]:
+                chromosome = row[0]
+                if chromosome is None:
+                    continue
+                if not isinstance(chromosome, (int, float, str, Decimal)):
+                    raise ValueError("Boundary chromosome must be a number or numeric text")
+                if int(chromosome) == int(chrom):
+                    edits.append((row[1], row[2], row[4] if len(row) > 4 else None))
             apply_boundary_mapping(project["chromosomes"][chrom], edits, realign)
         notes = {str(row[1]): row[3] for row in boundary_values[1:] if row[1] is not None}
         candidates = {c["id"]: c for d in project["chromosomes"].values() for c in d["candidates"]}
         for row in list(wb[CANDIDATE_SHEET].values)[1:]:
-            if row[0] not in candidates:
+            if not row:
+                continue
+            candidate_id = row[0]
+            if candidate_id not in candidates:
                 continue
             value = row[10] if len(row) > 10 else None
             if isinstance(value, str) and value.startswith("="):
                 raise ValueError("Candidate review must be text, not a formula")
-            candidates[row[0]]["review"] = str(value or "unreviewed")
+            candidates[candidate_id]["review"] = str(value or "unreviewed")
         return notes
     finally:
         wb.close()
 
 
-def replace_graphics(parts, sheet_part, root, pictures):
+def replace_graphics(parts: dict[str, bytes], sheet_part: str, root: ET.Element,
+                     pictures: Sequence[tuple[str, int, int, Path]]) -> str:
     rels_part = relpart(sheet_part)
     rels = ET.fromstring(parts[rels_part]) if rels_part in parts else ET.Element(q("Relationships", P))
     drawing_node = root.find(q("drawing"))
@@ -274,7 +297,7 @@ def update_offline(path, project, selected=None, realign=False):
         parts = {entry.filename: archive.read(entry.filename) for entry in archive.infolist()}
     sheets = sheet_map(parts)
     styles = ET.fromstring(parts["xl/styles.xml"])
-    formats = styles.find(q("cellXfs")); alignment_styles = {}
+    formats = require_child(styles, q("cellXfs")); alignment_styles = {}
     def left_style(old):
         old = int(old)
         previous = formats[old].find(q("alignment"))
@@ -316,13 +339,13 @@ def update_offline(path, project, selected=None, realign=False):
                 png = Path(temp)/(chrom+"-scale.png")
                 scale_image(data["boundaries"], points, png)
                 pictures.append(("VP_scale", 1, count, png))
-            lastrow = max([int(r.get("r")) for r in root.findall("s:sheetData/s:row", NS)] + [0])
+            lastrow = max([int(r.attrib["r"]) for r in root.findall("s:sheetData/s:row", NS)] + [0])
             drawing_node = root.find(q("drawing"))
             if drawing_node is not None:
                 relations = ET.fromstring(parts[relpart(part)])
                 relation = next(r for r in relations if r.get("Id") == drawing_node.get(q("id", R)))
                 drawing = ET.fromstring(parts[resolve(part, relation.get("Target"))])
-                lastrow = max([lastrow]+[int(r.text)+1 for anchor in drawing
+                lastrow = max([lastrow]+[int(r.text or "")+1 for anchor in drawing
                               for marker in ("from", "to") for r in anchor.findall("x:"+marker+"/x:row", NS)])
             for key, track in data["tracks"].items():
                 if track["row"] is None:
@@ -363,9 +386,9 @@ def update_offline(path, project, selected=None, realign=False):
                 track = project["chromosomes"][str(status["chromosome"])]["tracks"][status["pair_id"]]
                 values.append([status["chromosome"], status["pair_id"], track["label"], status["status"]])
             update_table(root, values, 4); parts[part] = serialize(root)
-            workbook = ET.fromstring(parts["xl/workbook.xml"]); nodes = workbook.find(q("sheets"))
+            workbook = ET.fromstring(parts["xl/workbook.xml"]); nodes = require_child(workbook, q("sheets"))
             relid = "rIdVP"+run["id"]
-            ET.SubElement(nodes, q("sheet"), {"name": title, "sheetId": str(max(int(n.get("sheetId")) for n in nodes)+1), q("id", R): relid})
+            ET.SubElement(nodes, q("sheet"), {"name": title, "sheetId": str(max(int(n.attrib["sheetId"]) for n in nodes)+1), q("id", R): relid})
             parts["xl/workbook.xml"] = serialize(workbook, parts["xl/workbook.xml"])
             relations = ET.fromstring(parts["xl/_rels/workbook.xml.rels"])
             ET.SubElement(relations, q("Relationship", P), Id=relid, Type=R+"/worksheet", Target="/"+part)

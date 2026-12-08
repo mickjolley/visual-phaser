@@ -18,6 +18,7 @@ def test_original_table_widths_alignment_and_outlines(tmp_path, vp):
     cfg = make_project(tmp_path)
     run(cfg, vp)
     expected = Workbook().active
+    assert expected is not None
     vp.format_sheet(expected)
     wb = load_workbook(Path(cfg.WORKING_DIRECTORY)/"synthetic.xlsx")
     try:
@@ -72,10 +73,11 @@ def test_resolution_five_widens_columns_and_creates_one_image_per_pair_plus_scal
     try:
         ws = wb["Chr1"]
         tracks = list(data["tracks"].values())
-        assert len(ws._images) == len(tracks)+1
-        assert {im.anchor._from.row+1 for im in ws._images} == {1} | {t["row"] for t in tracks}
-        assert all(im.anchor._from.col == 7 and im.anchor.to.col == 7+len(data["boundaries"])-1 for im in ws._images)
-        for im in ws._images:
+        images = getattr(ws, "_images")
+        assert len(images) == len(tracks)+1
+        assert {im.anchor._from.row+1 for im in images} == {1} | {t["row"] for t in tracks}
+        assert all(im.anchor._from.col == 7 and im.anchor.to.col == 7+len(data["boundaries"])-1 for im in images)
+        for im in images:
             with Image.open(BytesIO(im._data())) as png:
                 assert png.size == (round(data["offline_column_points"][-1]*96/72), 35)
         # A representable RP column is scaled from the configured width.
@@ -201,7 +203,7 @@ def test_offline_images_keep_distinct_chromosome_content(tmp_path, vp):
     try:
         for chrom in ("1", "2"):
             data = project["chromosomes"][chrom]
-            images = {image.anchor._from.row+1: image for image in wb["Chr"+chrom]._images}
+            images = {image.anchor._from.row+1: image for image in getattr(wb["Chr"+chrom], "_images")}
             for track in data["tracks"].values():
                 actual = images[track["row"]]
                 expected = tmp_path / "expected.png"

@@ -4,6 +4,7 @@ import json
 from collections import Counter
 from itertools import combinations
 from pathlib import Path
+from typing import Any
 import subprocess
 
 import numpy as np
@@ -71,9 +72,9 @@ def test_filtered_bar_events_and_kit_vote_match_pinned_upstream(include_middle, 
     root = Path(__file__).resolve().parents[1]
     source = subprocess.check_output(["git", "show", "9e00b0a05b3aef4c238ba7d679af901d4fb94713:Visual_Phaser.V1.3.2.py"], cwd=root)
     tree = ast.parse(source)
-    funcs = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in
+    funcs: list[ast.stmt] = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in
              ("get_dplot_optimized", "do_arp_main", "find_next_line")]
-    namespace = dict(np=np, pd=pd, Counter=Counter, combinations=combinations,
+    namespace: dict[str, Any] = dict(np=np, pd=pd, Counter=Counter, combinations=combinations,
                      cl=get_column_letter, Alignment=Alignment, Font=Font)
     exec(compile(ast.Module(body=funcs, type_ignores=[]), "pinned_upstream", "exec"), namespace)
     positions = np.arange(1, 1002)*10000
@@ -102,6 +103,7 @@ def test_filtered_bar_events_and_kit_vote_match_pinned_upstream(include_middle, 
         rps.extend(points)
         names.extend(labels)
     ws = Workbook().active
+    assert ws is not None
     namespace["do_arp_main"](ws, rps, names, len(plot), siblings, True, 1, 1, 5)
     assert len(candidates) == 1
     assert bounds == [0, 5010000, 249250621]
