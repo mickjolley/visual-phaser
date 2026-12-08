@@ -25,7 +25,7 @@ def test_continuous_pair_bands_and_scale_follow_unequal_column_geometry(tmp_path
 
 
 def test_segment_palette_is_orange_blue_black_with_unknown_grey(tmp_path):
-    track = {"states": [[0, 20, "limegreen"], [20, 40, "yellow"], [40, 60, "crimson"],
+    track = {"states": [[0, 20, "limegreen"], [20, 40, "grey"], [40, 60, "crimson"],
                          [80, 100, "yellow"]],
              "segments": [{"type": "HIR", "start": 0, "end": 100, "reported": True},
                           {"type": "FIR", "start": 0, "end": 20, "reported": True}]}
@@ -36,8 +36,10 @@ def test_segment_palette_is_orange_blue_black_with_unknown_grey(tmp_path):
     tile(track, 0, 100, path, pixels=100)
     with Image.open(path) as im:
         assert im.getpixel((10, 18)) == (255, 165, 0)
-        assert im.getpixel((30, 18)) == (0, 0, 255)
+        assert im.getpixel((30, 5)) == (255, 255, 255)
+        assert im.getpixel((30, 18)) == (128, 128, 128)
         assert im.getpixel((50, 18)) == (0, 0, 0)
+        assert im.getpixel((70, 5)) == (255, 255, 255)
         assert im.getpixel((70, 18)) == (128, 128, 128)
         assert im.getpixel((90, 18)) == (0, 0, 255)
 

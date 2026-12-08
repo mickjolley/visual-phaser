@@ -1,0 +1,12 @@
+{
+  "include": ["."],
+  "exclude": [
+    ".venv", "**/__pycache__", "build", "dist",
+    "executable_py2exe", "local-output"
+  ],
+  "typeCheckingMode": "basic",
+  "pythonVersion": "3.12",
+  "venvPath": ".",
+  "venv": ".venv",
+  "extraPaths": ["tests"]
+}

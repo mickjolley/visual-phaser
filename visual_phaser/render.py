@@ -42,7 +42,7 @@ class TrackIndex:
 
 def tile(track, start, end, path, pixels=512, index=None, boundaries=None, points=None,
          height=24, split=12):
-    image = Image.new("RGB", (pixels, height), "grey")
+    image = Image.new("RGB", (pixels, height), "white")
     draw = ImageDraw.Draw(image)
     def x(bp):
         return (piecewise_x(bp, boundaries, points) if boundaries is not None
@@ -56,8 +56,8 @@ def tile(track, start, end, path, pixels=512, index=None, boundaries=None, point
         draw.rectangle((x0, top, min(pixels-1, x1), bottom), fill=color)
     states = track["states"] if index is None else index.states.overlapping(start, end)
     for a, b, state in states:
-        interval(a, b, state, 0, split-1)
         if state != "grey":
+            interval(a, b, state, 0, split-1)
             interval(a, b, "black", split, height-1)
     # Segment gaps and inferred bridges are stored separately in metadata.
     for kind, color in (("HIR", "blue"), ("FIR", "orange")):
@@ -66,16 +66,16 @@ def tile(track, start, end, path, pixels=512, index=None, boundaries=None, point
                  if index is None else index.bands[kind].overlapping(start, end))
         for a, b, _ in bands:
             interval(a, b, color, split, height-1)
-    # Grey masks missing coverage in both evidence bands.
+    # Grey masks missing coverage only in the lower evidence band.
     coverage = sorted((max(a, start), min(b, end)) for a, b, state in states
                       if state != "grey" and b > start and a < end)
     cursor = start
     for a, b in coverage:
         if a > cursor:
-            interval(cursor, a, "grey", 0, height-1)
+            interval(cursor, a, "grey", split, height-1)
         cursor = max(cursor, b)
     if cursor < end:
-        interval(cursor, end, "grey", 0, height-1)
+        interval(cursor, end, "grey", split, height-1)
     image.save(path)
 
 

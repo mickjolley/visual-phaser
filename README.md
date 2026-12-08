@@ -220,15 +220,16 @@ default chromosome selection, unknown calls, and workbook updates.
      bad SNPs.
 
   Display & Scaling
-   - RESOLUTION: Scaling factor for the visual plot. 1 is default. It is recommended that RESOLUTION should
-     be kept below 10.
-   - SCALE_FACTOR: This depends on the display reso;ution. Adjusts the column width
-     in Excel to ensure visual blocks align with data. Manual adjust to line up
-     recombination points correctly. This only has to be done once.
-   - CHROM_TRUE_SIZE: If True, visual blocks are proportional to the physical length
-     of the chromosome.
-   - LINEAR_CHROMOSOME: If True, a linear chromosome is displayed. Regions where
-     there is no data are shown in grey.
+   - RESOLUTION: In the fork, this controls display width only; it does not alter RP
+     genomic positions or tolerance. `1` is the original size and `5` requests
+     five times the base track width. Keep it within practical spreadsheet limits.
+   - SCALE_FACTOR: Legacy setting only. The fork does not use it for genetic candidates,
+     the shared physical genomic axis or current continuous graphics. Use
+     `TRACK_WIDTH_PT` and `RESOLUTION` for track sizing.
+   - CHROM_TRUE_SIZE: The fork uses continuous physical chromosome geometry in columns;
+     current workbook graphics share this BP-to-column mapping.
+   - LINEAR_CHROMOSOME: Regions with no drawable data remain visible as white in the
+     upper SNP-state band and grey in the lower missing-coverage band.
   ---
 
 5. Software Operation
@@ -248,30 +249,36 @@ default chromosome selection, unknown calls, and workbook updates.
   The output is an Excel file named according to your EXCEL_FILE_NAME setting. Each
   chromosome (1–23/X) has its own tab.
 
-   Graphical Plot (The Image)
-   - Top Half (SNP Details):
-       - Yellow: Half-match (One chromosome matches).
-       - Limegreen: Full-match (Both chromosomes match).
-       - Crimson: No match.
-       - Grey: No data.
-   - Bottom Half (Segment Blocks):
-       - Blue Bar: Confirmed HIR segment.
-       - Orange Bar: Confirmed FIR segment.
+   Graphical Plot (The Fork Layout)
+   - The PNG has two bands. A thin vertical line must be interpreted by band:
+   - Top SNP-state band:
+       - Yellow: one allele/shared chromosome matches.
+       - Limegreen: both chromosomes match.
+       - Crimson: no shared allele.
+       - White: UNKNOWN/missing data or an unobserved gap that is not drawable in the upper band.
+   - Bottom evidence band:
+       - Orange: reported FIR segment.
+       - Blue: reported HIR segment.
+       - Black: observed region without a reported FIR/HIR segment (NIR or unreported evidence).
+       - Grey: missing/UNKNOWN coverage.
+       - White: no lower-band evidence interval is drawn.
+   - The top of each chromosome sheet has a separate Mb ruler aligned to the same BP geometry.
+   - UNKNOWN calls add no matching support and are not interpolated through.
 
   Data Tables
-  
+
   Tables list each segment's start and end positions (Mb), the number of SNPs in the
   segment, and the genetic length (cM).
 
   Recombination Points (ARP)
-  
+
   If AUTO_REC_PNTS is enabled, the bottom of each sheet will display Column Width
   data. These represent segments of DNA between crossover points. The AUTO_RP_ASSIGN
   feature attempts to attribute these segments to specific siblings based on matching
   patterns.
 
   Data Export
-  
+
   When SAVE_SEG_FILES is set to True, V1.3 writes three files alongside the .xlsx file:
 
   name_segments.csv (every segment, long format (Pair/Type/Chr/Start/End/SNPs/cM)),
@@ -297,6 +304,28 @@ default chromosome selection, unknown calls, and workbook updates.
 
   ---
   © 2026 Mick Jolley | Support: mickj1948@gmail.com
+
+Each chromosome sheet uses the following graphical layout:
+
+- **Top ribbon/ruler:** a separate Mb scale is embedded above the comparison tracks and aligned to the shared physical BP geometry.
+- **Comparison tracks:** there is one continuous two-band PNG for each sibling pair, not one PNG per segment. The tracks are ordered by sibling configuration; the third track is Tom–Ray in the Diane/Tom/Ray default. A track begins at the first RP column (H) and spans to the final RP column.
+- **Upper SNP-state band:** displays raw pairwise IBS state after normalization and any configured repair:
+  - **Limegreen:** full match / both alleles match.
+  - **Yellow:** half match / one allele matches.
+  - **Crimson:** no matching allele.
+  - **White:** no drawable upper-band state. This includes UNKNOWN or missing-call observations and gaps that cannot be safely interpolated across. A thin white line or rectangle does not mean a color category, exact data gap, or segment boundary; it means the upper band has no observed/drawn state there.
+- **Lower evidence band:** displays missing coverage and reported relationship segments:
+  - **Grey:** missing or UNKNOWN coverage. Grey is confined to the lower evidence band; it does not replace the upper SNP-state color.
+  - **Orange:** reported FIR segment.
+  - **Blue:** reported HIR segment.
+  - **Black:** observed data with no reported FIR/HIR segment (NIR or unreported band evidence).
+  - **White:** no segment/evidence interval is drawn.
+- **UNKNOWN handling:** UNKNOWN calls add no matching support, do not split improved-preset segments, and do not resolve pending mismatches or extend segment endpoints. They may appear as a grey lower-band mark or a white upper-band mark, depending on the evidence layer.
+- **No interpolation:** the renderer never invents or interpolates a color across UNKNOWN calls or unobserved gaps.
+- **RP columns:** stable row-2 boundaries are physical BP positions. `RP kit` displays the selected kit suggestion above the manual haplotype rows. `VP Candidates` retains candidate intervals, contributing pairs, vote details and ties.
+- **Resolution and tolerance:** `RESOLUTION` changes display width and independently-sized graphics. `ARP_TOLERANCE` is a physical genomic grouping distance in kb and is independent of plot resolution.
+
+For example, a vertical line at one BP in both an upper and lower band is a pairwise graphic alignment, not necessarily evidence that the same algorithm made both decisions. Read the upper state and lower segment bands independently.
 
 
 
