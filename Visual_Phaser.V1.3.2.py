@@ -32,24 +32,24 @@ from openpyxl.cell.cell import Cell
 from openpyxl.drawing.image import Image as XLImage
 
 def _load_runtime_config_module():
-    """Load config from VP_CONFIG_PATH/argv when provided, else VP_configV1."""
+    """Load an explicit config, else the source/executable directory config."""
     override_path = os.environ.get('VP_CONFIG_PATH', '').strip()
     if len(sys.argv) > 1:
         arg_path = str(sys.argv[1]).strip()
         if arg_path.lower().endswith('.py') and os.path.exists(arg_path):
             override_path = arg_path
 
-    if override_path:
-        import importlib.util
-        cfg_path = os.path.abspath(override_path)
-        spec = importlib.util.spec_from_file_location('VP_configV1_runtime', cfg_path)
-        if spec is None or spec.loader is None:
-            raise RuntimeError(f'Could not load config file: {cfg_path}')
-        cfg_module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(cfg_module)
-        return cfg_module
+    if not override_path:
+        from visual_phaser.config_paths import default_config_path
+        override_path = str(default_config_path(__file__))
 
-    import VP_configV1 as cfg_module
+    import importlib.util
+    cfg_path = os.path.abspath(override_path)
+    spec = importlib.util.spec_from_file_location('VP_configV1_runtime', cfg_path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f'Could not load config file: {cfg_path}')
+    cfg_module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cfg_module)
     return cfg_module
 
 
@@ -602,7 +602,9 @@ def get_dplot_optimized(q, dtot, dxtot, dstot, pair_name, chrom_true_size, resol
     Bins the genetic data into 'pixels' for the output image.
     Determines recombination points by tracking changes in segment types.
     """
-    res_val = min(resolution * 1000, len(dtot))
+    if dtot.empty:
+        return pd.DataFrame(columns=['match', 'position', 'bar']), [], []
+    res_val = max(1, min(resolution * 1000, len(dtot)))
     if chrom_true_size:
         length = dtot['position'].iloc[-1] - dtot['position'].iloc[0]
         div = (len(dtot) * 250000000) // (res_val * length)
@@ -610,8 +612,8 @@ def get_dplot_optimized(q, dtot, dxtot, dstot, pair_name, chrom_true_size, resol
         div = len(dtot) // res_val
     div = max(1, div)
 
-    matches, positions = dtot.iloc[:, q+1].values, dtot['position'].values
-    num_bins = len(dtot) // div + 1
+    matches, positions = dtot[pair_name].values, dtot['position'].values
+    num_bins = (len(dtot) + div - 1) // div
     dplot_matches, dplot_positions = np.full(num_bins, 'grey', dtype=object), np.zeros(num_bins)
 
     # Binning logic: majority/priority voting for bin color
@@ -637,9 +639,9 @@ def get_dplot_optimized(q, dtot, dxtot, dstot, pair_name, chrom_true_size, resol
                 dplot.loc[(dplot['position'] >= row['Start Mb']) & (dplot['position'] <= row['Finish Mb']), 'bar'] = color
 
     rps, rnames = [], []
-    p1, p2 = pair_name.split('-')
+    sibling_pairs = {(f'{a}-{b}') for a, b in combinations(siblings, 2)}
     # Track segment changes as potential recombination points (RPs)
-    if p1 in siblings and p2 in siblings:
+    if pair_name in sibling_pairs:
         bar_changes = np.where(dplot['bar'].values[1:] != dplot['bar'].values[:-1])[0] + 1
         for idx in bar_changes:
             rps.append(idx)
@@ -843,7 +845,7 @@ def paste_tables(ws, dx, ds, pair_name, fir_tables, show_no_matches):
         return
 
     def _paste(data, title):
-        data.drop('pair', axis=1, inplace=True)
+        data = data.drop('pair', axis=1, errors='ignore').copy()
         line = find_next_line(ws, 2, 2)
         if len(data) > 0:
             ws.cell(line, 2).value = title
@@ -917,10 +919,8 @@ def add_chroms(ws, col, siblings, auto_rec_pnts):
         ws.cell(row, col + 1).fill = PatternFill("solid", fgColor=color)
 
 def delete_images(wdir):
-    """Clean up: removes temporary .png files generated during the run."""
-    for f in os.listdir(wdir):
-        if f.endswith(".png"):
-            os.remove(os.path.join(wdir, f))
+    """Deprecated: only the owning TemporaryDirectory may clean run images."""
+    return None
 
 def ensure_visible_worksheet(wb):
     """Guarantee openpyxl can save by keeping at least one visible worksheet."""
@@ -971,11 +971,7 @@ def export_segments(segments, working_directory, excel_file_name, run_parameters
                     "cM": float(seg["Length (cM)"]),
                 })
 
-    if not rows:
-        print("[VP_EXPORT] No segments to export.", flush=True)
-        return []
-
-    table = pd.DataFrame(rows).sort_values(["Pair", "Type", "Chr", "Start"]).reset_index(drop=True)
+    table = pd.DataFrame(rows, columns=["Pair", "Type", "Chr", "Start", "End", "SNPs", "cM"]).sort_values(["Pair", "Type", "Chr", "Start"]).reset_index(drop=True)
     base = os.path.join(working_directory, excel_file_name)
     written = []
 
@@ -1010,205 +1006,44 @@ def export_segments(segments, working_directory, excel_file_name, run_parameters
           f"{os.path.basename(painter_path)}, {os.path.basename(json_path)}", flush=True)
     return written
 
+# Retain exact upstream genetic functions for the explicit comparison preset.
+legacy_classify = apply_conditions_vectorized
+legacy_scan = scan_genomes_optimized
+legacy_repair = repair_files_optimized
+
+
+def apply_conditions_vectorized(al1x, al2x, al1y, al2y, no_call_val):
+    from visual_phaser.genetics import classify
+    return classify(al1x, al2x, al1y, al2y, no_call_val)
+
+
+def scan_genomes_optimized(dm, chrom, hir_cutoff, fir_cutoff, hir_snp_min,
+                           fir_snp_min, mm_dist, dmap_positions, dmap_cms):
+    from visual_phaser.genetics import scan
+    hir, fir, _ = scan(dm, chrom, hir_cutoff, fir_cutoff, hir_snp_min,
+                       fir_snp_min, mm_dist, dmap_positions, dmap_cms)
+    return hir, fir
+
+
+def repair_files_optimized(dm, fir_snp_min, mm_dist):
+    from visual_phaser.genetics import repair
+    return repair(dm, fir_snp_min, mm_dist)[0]
+
+
+def agnostic_load_individual_dna(ind, files_path, no_call_val, return_error=False):
+    from visual_phaser.ingestion import load_kit
+    try:
+        frame, _ = load_kit(ind, files_path, no_call_val, require_build=False)
+        return (ind, frame, None) if return_error else (ind, frame)
+    except Exception as exc:
+        return (ind, None, str(exc)) if return_error else (ind, None)
+
+
+def _parse_vcf_file(file_path):
+    from visual_phaser.ingestion import decode_vcf
+    return decode_vcf(file_path)
+
+
 if __name__ == "__main__":
-    start_time = time.time()
-    FILES_PATH, WORKING_DIRECTORY, MAP_PATH = map(os.path.normpath, [FILES_PATH, WORKING_DIRECTORY, MAP_PATH])
-    wdir = WORKING_DIRECTORY + "/"
-
-    # Load or create the Excel workbook
-    xlname = os.path.join(wdir, f"{EXCEL_FILE_NAME}.xlsx")
-    wb = load_workbook(xlname) if COUSINS else Workbook()
-    if not COUSINS:
-        del wb["Sheet"]
-    else:
-        chroms = [c for c in wb.sheetnames if c.startswith("Chr")]
-        ws0 = wb[chroms[0]]
-
-    # Pre-flight check: ensure all requested individuals have DNA files
-    if not COUSINS:
-        individuals = list(set(SIBLINGS) | set(PHASED_FILES) | set(EVIL_TWINS) | set(COUSINS))
-    else:
-        SIBLINGS = [str(ws0.cell(i,7).value) for i in range(1, ws0.max_row + 1) if ws0.cell(i,7).value and '-' not in str(ws0.cell(i,7).value) and ws0.cell(i,7).value != 'Column Width']
-        individuals = list(set(SIBLINGS) | set(COUSINS))
-    missing_individuals = [ind for ind in individuals if isinstance(ind, str) and not any(ind + "_raw" in f for f in os.listdir(FILES_PATH))]
-    if missing_individuals:
-        print("\n[VP_INPUT_ERROR] DNA file(s) not found.", flush=True)
-        print(f"[VP_INPUT_ERROR] Missing individuals: {', '.join(missing_individuals)}.", flush=True)
-        print("[VP_INPUT_ERROR] Expected filename pattern includes '<name>_raw'.", flush=True)
-        sys.exit(2)
-
-    # Pre-flight check: ensure every configured individual loads into a usable DataFrame.
-    print(f"Loading DNA for {len(individuals)} individuals...", flush=True)
-    if not individuals:
-        print("\n[VP_INPUT_ERROR] No individuals are configured to process.", flush=True)
-        print("[VP_INPUT_ERROR] Add one or more names to SIBLINGS (or relevant lists) in VP_configV1.py.", flush=True)
-        sys.exit(2)
-
-    load_failures = []
-    with ThreadPoolExecutor(max_workers=min(len(individuals), 8)) as executor:
-        futures = {executor.submit(agnostic_load_individual_dna, ind, FILES_PATH, NO_CALL, True): ind for ind in individuals}
-        for future in as_completed(futures):
-            ind, ind_df, error_text = future.result()
-            if ind_df is None or ind_df.empty:
-                load_failures.append((ind, error_text or "Unknown parsing error."))
-            else:
-                with cache_lock:
-                    worker_dna_cache[ind] = ind_df
-
-    if load_failures:
-        print("\n[VP_INPUT_ERROR] One or more individuals could not be loaded into usable DNA data.", flush=True)
-        print("[VP_INPUT_ERROR] Check FILES_PATH and input file format (columns/delimiter/content).", flush=True)
-        for ind, reason in load_failures:
-            print(f"[VP_INPUT_ERROR] {ind}: {reason}", flush=True)
-        sys.exit(2)
-
-    # Coordinate-system validation. Everything below assumes GRCh37/hg19, and a
-    # build mismatch is otherwise silent: the pair merge keys on 'position', so
-    # files on different builds join on almost nothing and the run reports that
-    # the individuals share no DNA.
-    coordinate_problems = check_coordinate_consistency(worker_dna_cache)
-    if coordinate_problems:
-        print("\n[VP_INPUT_ERROR] The DNA files are not on a common genomic coordinate system.", flush=True)
-        for problem in coordinate_problems:
-            print(f"[VP_INPUT_ERROR] {problem}", flush=True)
-        sys.exit(2)
-
-    # Load genetic map (Distance vs genomic position)
-    dmap_source = pd.read_csv(os.path.join(MAP_PATH, "min_map.txt"), sep="\t", header=0)
-    # Standard chromosome lengths for GRCh37/hg19
-    chr_lens = [249250621, 243199373, 198022430, 191154276, 180915260, 171115067, 159138663, 146364022, 141213431, 135534747, 135006516, 133851895, 115169878, 107349540, 102531392, 90354753, 81195210, 78077248, 59128983, 63025520, 48129895, 51304566, 155270560]
-
-    # Setup comparison pairs based on config
-    if COUSINS:
-        RESOLUTION, ARP_TOLERANCE, mode = ws0.cell(1,1).value, ws0.cell(2,1).value, ws0.cell(4,1).value
-        LINEAR_CHROMOSOME, CHROM_TRUE_SIZE, AUTO_REC_PNTS = (mode == 3), (mode == 2), (ws0.cell(5,1).value == 1)
-        match_pairs = [(s, c) for s in SIBLINGS for c in COUSINS if s != c]
-        CHROMOSOMES = [int(c[3:]) for c in chroms]
-    else:
-        # Generate combinations for Sibling pairs and Phased files
-        match_pairs = list(combinations(SIBLINGS, 2)) + list(combinations(PHASED_FILES, 2))
-        for sib in SIBLINGS:
-            for etw in EVIL_TWINS:
-                if sib not in etw:
-                    match_pairs.append((sib, etw))
-        if LINEAR_CHROMOSOME:
-            AUTO_REC_PNTS = False
-
-    config_params = {
-        'HIR_CUTOFF': HIR_CUTOFF, 'FIR_CUTOFF': FIR_CUTOFF, 'X_HIR_CUTOFF': X_HIR_CUTOFF, 'X_FIR_CUTOFF': X_FIR_CUTOFF,
-        'HIR_SNP_MIN': HIR_SNP_MIN, 'FIR_SNP_MIN': FIR_SNP_MIN, 'MM_DIST': MM_DIST, 'NO_CALL': NO_CALL,
-        'REPAIR_FILES': REPAIR_FILES, 'MERGE_FILES': MERGE_FILES, 'RESOLUTION': RESOLUTION, 'SCALE_ON': SCALE_ON,
-        'CHROM_TRUE_SIZE': CHROM_TRUE_SIZE, 'LINEAR_CHROMOSOME': LINEAR_CHROMOSOME, 'WORKING_DIRECTORY': WORKING_DIRECTORY
-    }
-
-    chrom_list = [int(c) for c in CHROMOSOMES] if CHROMOSOMES else list(range(1, 24))
-    print(f"\nProcessing {len(chrom_list)} chromosomes using Threads and Multiprocessing...\nThis will take a few seconds. Please be patient...\n", flush=True)
-
-    # np.interp clamps rather than raising, so a segment reaching past the mapped
-    # region is measured against a boundary value. Warn per chromosome instead of
-    # letting a silently shortened cM length reach an output table.
-    for c in chrom_list:
-        chrom_map = dmap_source[dmap_source["Chromosome"] == c].sort_values("Position")["Position"].values
-        loaded = np.concatenate([
-            dna.loc[dna['chromosome'] == c, 'position'].values
-            for dna in worker_dna_cache.values() if dna is not None
-        ]) if worker_dna_cache else np.array([])
-        coverage_warning = check_map_coverage(c, loaded, chrom_map)
-        if coverage_warning:
-            print(f"[VP_MAP_WARNING] {coverage_warning}", flush=True)
-
-    # STEP 4: Parallel Processing Loop
-    with ThreadPoolExecutor(max_workers=multiprocessing.cpu_count()) as executor:
-        futures = {executor.submit(thread_chromosome, c, match_pairs, individuals, FILES_PATH,
-                   dmap_source[dmap_source["Chromosome"] == c].sort_values("Position")["Position"].values,
-                   dmap_source[dmap_source["Chromosome"] == c].sort_values("Position")["cM"].values,
-                   chr_lens[c-1], SIBLINGS, config_params): c for c in chrom_list}
-
-        chromosome_results = {}
-        
-        collected_segments = []
-
-        for future in as_completed(futures):
-            res = future.result()
-            if not res:
-                continue
-            chromosome_results[res['chrom']] = res
-
-        for chrom in sorted(chrom_list):
-            res = chromosome_results.get(chrom)
-            if not res:
-                continue
-            print(f"Chromosome {chrom} now merging into Excel...", flush=True)
-
-            # Select or create the worksheet for this chromosome
-            if COUSINS:
-                ws = wb[f"Chr{chrom}"]
-                ws_images = cast(list[Any], getattr(ws, "_images", []))
-                im_width, last_col = (ws_images[1].width if len(ws_images) > 1 else 100), ws.max_column - 1
-            else:
-                ws = wb.create_sheet(f"Chr{chrom}")
-                ws.cell(1,1).value, ws.cell(2,1).value = RESOLUTION, ARP_TOLERANCE
-                ws.cell(4,1).value = 3 if LINEAR_CHROMOSOME else (2 if CHROM_TRUE_SIZE else 1)
-                if AUTO_REC_PNTS:
-                    ws.cell(5,1).value = 1
-                im_width = 0
-
-            ws.freeze_panes = f"{cl(cs(FREEZE_COLUMN)+1)}1"
-            format_sheet(ws)
-
-            # Write data tables and images to Excel
-            for p_name, dx, ds in res['tables']:
-                paste_tables(ws, dx, ds, p_name, FIR_TABLES, SHOW_NO_MATCHES)
-                collected_segments.append((chrom, p_name, dx, ds))
-                
-            fflag = [True] * 24
-
-            for q, (p_name, dplot_len) in enumerate(res['pair_images']):
-                paste_image_main(fflag, ws, p_name, chrom, q, wdir, COUSINS, SCALE_ON, SHOW_NO_MATCHES, res['dxtot_pairs'], im_width, dplot_len)
-               
-
-            # Post-processing: Add Recombination Points and Formatting
-            if not COUSINS:
-                if AUTO_REC_PNTS:
-                    rps_list, rnames_list, dplot_len = res['arp_info']
-                    last_col = do_arp_main(ws, rps_list, rnames_list, dplot_len, SIBLINGS, AUTO_RP_ASSIGN, RESOLUTION, SCALE_FACTOR, ARP_TOLERANCE)
-                    line_cell = ws.cell(3, 1)
-                    if isinstance(line_cell, Cell):
-                        line_cell.value = last_col
-                    add_chroms(ws, last_col, SIBLINGS, AUTO_REC_PNTS)
-                    add_borders(ws, last_col)
-                else:
-                    add_chroms(ws, 50, SIBLINGS, AUTO_REC_PNTS)
-                    add_borders(ws, 50)
-            else:
-                add_borders(ws, last_col if AUTO_REC_PNTS else 50)
-
-    # Sort worksheets in numeric chromosome order (Chr1, Chr2, ..., Chr23).
-    def _sheet_sort_key(title):
-        if title.startswith("Chr") and title[3:].isdigit():
-            return (0, int(title[3:]))
-        return (1, title)
-
-    sorted_titles = sorted((ws.title for ws in wb.worksheets), key=_sheet_sort_key)
-    for idx, title in enumerate(sorted_titles):
-        target_sheet = wb[title]
-        wb.move_sheet(target_sheet, idx - wb.index(target_sheet))
-        
-    if SAVE_SEG_FILES:       
-        # Final Save and Cleanup
-        export_segments(collected_segments, WORKING_DIRECTORY, EXCEL_FILE_NAME, {
-            'siblings': SIBLINGS, 'phased_files': PHASED_FILES, 'cousins': COUSINS,
-            'evil_twins': EVIL_TWINS, 'chromosomes': CHROMOSOMES or list(range(1, 24)),
-            'hir_cutoff': HIR_CUTOFF, 'fir_cutoff': FIR_CUTOFF,
-            'x_hir_cutoff': X_HIR_CUTOFF, 'x_fir_cutoff': X_FIR_CUTOFF,
-            'hir_snp_min': HIR_SNP_MIN, 'fir_snp_min': FIR_SNP_MIN,
-            'mm_dist': MM_DIST, 'no_call': NO_CALL, 'repair_files': REPAIR_FILES,
-            'merge_files': MERGE_FILES,
-        })
-    
-    ensure_visible_worksheet(wb)
-    wb.save(xlname)
-    delete_images(wdir)
-    total_time = time.time() - start_time
-    print(f"\nTotal elapsed time = {total_time//60:.0f} min {total_time % 60: .0f} sec.", flush=True)
-    print("\nFinished", flush=True)
+    from visual_phaser.runner import main
+    sys.exit(main(_cfg, sys.modules[__name__]))

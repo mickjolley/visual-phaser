@@ -1,0 +1,3 @@
+# Optional: only for WORKBOOK_BACKEND = 'com' with desktop Microsoft Excel.
+-r requirements.txt
+pywin32>=306; sys_platform == 'win32'

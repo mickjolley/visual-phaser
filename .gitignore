@@ -6,3 +6,17 @@ nuitka*
 setup.*
 *.spec
 *.ps1
+.venv/
+.pytest_cache/
+__pycache__/
+*.xlsx
+*.bak
+.vp-*/
+local-data/
+local-output/
+
+# Maintain build entry points; generated executables/config copies stay ignored.
+!/setup.py
+!/executable_py2exe/
+/executable_py2exe/*
+!/executable_py2exe/build_vp_config_gui_release.ps1

@@ -1,0 +1,58 @@
+{
+  "fir": {
+    "HIR": [
+      {
+        "Chr": 1,
+        "Start Mb": 1000000,
+        "Finish Mb": 4000000,
+        "No. SNPs": 301,
+        "Length (cM)": 3.0
+      }
+    ],
+    "FIR": [
+      {
+        "Chr": 1,
+        "Start Mb": 1000000,
+        "Finish Mb": 4000000,
+        "No. SNPs": 301,
+        "Length (cM)": 3.0
+      }
+    ]
+  },
+  "hir": {
+    "HIR": [
+      {
+        "Chr": 1,
+        "Start Mb": 1000000,
+        "Finish Mb": 4000000,
+        "No. SNPs": 301,
+        "Length (cM)": 3.0
+      }
+    ],
+    "FIR": []
+  },
+  "empty": {
+    "HIR": [],
+    "FIR": []
+  },
+  "mixed_density": {
+    "HIR": [
+      {
+        "Chr": 1,
+        "Start Mb": 3000000,
+        "Finish Mb": 22800000,
+        "No. SNPs": 100,
+        "Length (cM)": 19.8
+      }
+    ],
+    "FIR": [
+      {
+        "Chr": 1,
+        "Start Mb": 3000000,
+        "Finish Mb": 22800000,
+        "No. SNPs": 100,
+        "Length (cM)": 19.8
+      }
+    ]
+  }
+}

@@ -1,5 +1,150 @@
 # visual-phaser
 
+Local development fork of Mick Jolley's Visual Phaser, based on
+`9e00b0a05b3aef4c238ba7d679af901d4fb94713`. GPL v3 and upstream attribution remain
+in [LICENSE.txt](LICENSE.txt). The user-assisted sibling/cousin Excel workflow
+remains the purpose of this project.
+
+The fork uses fixed GRCh37 physical coordinates, an editable genomic boundary
+table, genomic crossover candidates, raw/repaired IBS evidence, and staged
+workbook updates. It does not name grandparents or prove triangulation.
+**Offline creation, cousin imports and realignment work without Microsoft Excel.**
+Optional Excel COM integration remains uncertified on Excel 2010/2024.
+
+Install in a local virtual environment (Python >=3.8,<3.14; locally tested on
+3.12.10):
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python -m pytest -q
+.\.venv\Scripts\python Visual_Phaser.V1.3.2.py VP_configV1.py
+```
+
+The existing `VP_Config_GUI.py` remains the configuration editor (requires
+wxPython separately). Additional fork assignments are preserved when it saves.
+
+During development, the repository-root `VP_configV1.py` is authoritative. Both
+Python entry points default to that file regardless of the working directory;
+an explicitly selected config still takes precedence. The config files under
+`executable_py2exe` are generated release defaults, marked with a header, and
+should not be maintained separately. `setup.py` and
+`executable_py2exe/build_vp_config_gui_release.ps1` generate release configs from
+the root source during packaging. Packaged apps use the editable config beside
+their executable. To refresh just the existing release defaults:
+
+```powershell
+.\.venv\Scripts\python tools/stage_release_config.py
+```
+
+Set paths and comparison lists as before. Use `KIT_FILES = {'stable-ID': 'file.csv'}`
+to separate IDs from filenames. Each ID must resolve to exactly one distinct file.
+Files must declare GRCh37, or be independently verified before explicitly
+setting `INPUT_BUILD = 'GRCh37'`. Two pinned build markers provide an independent
+sanity check when present; extend them with trusted `BUILD_MARKERS`. VCF needs sample GT; multi-sample files
+need `VCF_SAMPLES`. No strand flip is inferred.
+
+Agreeing vendor marker aliases at one position collapse deterministically.
+An unambiguous complete SNP call can be retained alongside a compatible missing
+duplicate, with the discarded duplicate logged; partial calls never reconstruct
+a genotype. This adds no matching evidence for the missing observation.
+Conflicting calls fail by default (`DUPLICATE_POLICY = 'reject'`). An explicit
+`'unknown'` policy rejects every conflicting observation at that locus and retains
+an audit entry; it never chooses one genotype. Original source files stay intact.
+
+`WORKBOOK_BACKEND = 'offline'` is the default for new workbooks, cousin append
+and realignment. It requires neither Microsoft Excel nor pywin32. LibreOffice
+Calc can open and save the generated XLSX files. New
+workbooks use Calibri 11; `TRACK_WIDTH_PT * RESOLUTION` controls logical track width.
+The default `RESOLUTION = 5` requests five times the width at resolution 1.
+Excel's 255-character per-column limit can cap unusually wide intervals.
+Each comparison has one continuous image with SNP and segment bands, plus one
+top Mb ruler when `SCALE_ON = True`. Columns H onward follow the same geometry.
+The offline backend uses estimated column dimensions and preserves unrelated
+XLSX package parts during updates; layout remains labeled UNVERIFIED rather than
+claiming exact application measurements. Append honors saved column widths;
+realignment redraws against the explicit BP boundary map. Keep the workbook closed
+while the program updates it. An existing sibling filename
+is protected against accidental regeneration; choose a new name for a new run.
+
+Excel COM is optional: install `requirements-excel.txt` and explicitly select
+`WORKBOOK_BACKEND = 'com'` to measure desktop Excel point geometry. LibreOffice
+uses the offline backend, not the Excel automation interface.
+
+`VP Boundaries` stores stable RP IDs and editable integer BP coordinates. Save
+explicit BP edits before running:
+
+```powershell
+.\.venv\Scripts\python Visual_Phaser.V1.3.2.py VP_configV1.py --realign 1
+.\.venv\Scripts\python Visual_Phaser.V1.3.2.py VP_configV1.py --realign all
+```
+
+Realignment rebuilds fork-owned continuous graphics and aligns RP columns while
+preserving manual haplotype cell contents. Each evidence layer uses the same
+piecewise transform. Append follows actual user-adjusted column widths. Very
+close genuine boundaries may be impossible at the requested track width; the
+transaction stops and reports the boundary instead of silently discarding it.
+After changing individual column widths, rebuild the continuous graphics to
+restore internal alignment; Excel can stretch a whole image but cannot warp its
+internal positions to follow independent column edits automatically.
+For manual split/merge, manage the affected manual columns in Calc or Excel first, then
+provide explicit BP values, stable IDs and contiguous worksheet-column letters
+on `VP Boundaries`, and run realignment. The fork does not insert/delete manual
+cells. Missing or ambiguous mappings are rejected. Candidate review annotations
+on `VP Candidates` are retained in metadata; no parental assignment is made.
+
+Automatic RP columns now follow the original filtered HIR/FIR bar changes.
+RP selection uses genomic marker positions, without plot-bin rounding.
+`RESOLUTION` controls only display width. `ARP_TOLERANCE = 250` groups transitions
+less than 250 kb apart, without a resolution multiplier.
+Each RP has a kit label in the **RP kit** row
+above the manual haplotype rows. Distinct contributing pairs vote for their shared
+kit; tied votes remain unassigned and are flagged on **VP Candidates**,
+which also records the assignment and votes. These are suggestions for review.
+`AUTO_REC_PNTS` disables automatic columns; `AUTO_RP_ASSIGN` disables kit labels.
+`RP_MIN_SNPS` controls retained segment-edge diagnostics, not automatic RP grouping.
+Short, unreported segments remain in diagnostics without generating RP columns.
+The genomic rendering axis remains independent of the marker-bin selection.
+
+Each event votes in one physical group, so separated events cannot borrow
+votes from each other. The 250 kb tolerance is user-selected, not a validated
+biological crossover distance. Stored candidate intervals and contributing
+positions describe observed transition evidence, not exact crossover locations.
+Experimental HIR scanning clears an old pending conflict after more than
+`HIR_SNP_MIN` informative matching calls establish recovery, preserving that
+supported interval when a later conflict occurs.
+
+By default all **22 autosomes** are processed. Select `23` explicitly for the
+diploid X compatibility mode; sex/PAR/ploidy are not modeled. Phased/evil-twin
+comparison lists remain available; improved mode treats every partial no-call
+as UNKNOWN. `GENETICS_PRESET = 'legacy'` is the default and retains upstream
+classifier, repair and scanner behavior on normalized inputs, including its historical
+no-call assumptions. It never enables unsafe workbook updates. Genetic thresholds
+use strict `>`; MM_DIST is kb and improved mismatch clustering uses `<=`.
+In improved mode, UNKNOWN calls are ignored by both FIR and HIR scanning: they
+do not split a segment, count as support, resolve a mismatch or extend endpoints.
+Missing coverage remains grey in the graphics. The lower segment band uses
+orange for FIR, blue for HIR and black for observed regions without a reported
+FIR/HIR segment. The upper SNP-state band retains its original colors.
+
+Sibling exports retain the original three filename conventions. Cousin runs
+produce separate `_run_<id>_segments.csv/json` and DNA Painter exports plus a
+cumulative `_manifest.json`. Empty runs produce explicit empty files. Repeated
+imports are identified by stable pair/chromosome/input/parameter keys. Changed
+imports require `APPEND_POLICY = 'replace'`. Sibling kit changes require a new
+reference workbook. Raw classifications, repairs, inferred bridges, map hashes,
+candidate intervals and statuses are retained in project metadata and reports.
+
+See [implementation status](docs/IMPLEMENTATION_STATUS.md),
+[migration](docs/MIGRATION.md), [troubleshooting](docs/TROUBLESHOOTING.md), and
+[Excel verification](docs/EXCEL_VERIFICATION.md). Keep private data and outputs in
+ignored `local-data/` and `local-output/` folders. Synthetic fixtures only are used
+in tests and CI.
+
+The following is the historical upstream README for reference. The fork behavior
+and compatibility differences above take precedence, particularly for scaling,
+default chromosome selection, unknown calls, and workbook updates.
+
 1. Introduction
 
   Visual_Phaser.V*.py is a specialized bioinformatics application designed for

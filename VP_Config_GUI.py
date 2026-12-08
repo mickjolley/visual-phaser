@@ -29,12 +29,12 @@ TOOLTIPS = {
     'CHROM_TRUE_SIZE': 'True for true chromosome size; False for normalized size.',
     'LINEAR_CHROMOSOME': 'True to view chromosomes linearly.',
     'MERGE_FILES': 'True to merge DNA files before comparison.',
-    'RESOLUTION': 'Resolution value. Recommended below 10 for normalized size.',
+    'RESOLUTION': 'Display width multiplier only. RP positions and tolerance are independent of this value.',
     'AUTO_REC_PNTS': 'True to calculate recombination points automatically.',
-    'ARP_TOLERANCE': 'Minimum column width in pixels when AUTO_REC_PNTS is enabled.',
+    'ARP_TOLERANCE': 'Physical RP grouping distance in kb, independent of display width and RESOLUTION.',
     'AUTO_RP_ASSIGN': 'True to assign recombination points automatically.',
     'REPAIR_FILES': 'True to repair isolated NIR and HIR SNPs.',
-    'SCALE_FACTOR': 'Column width per pixel factor.',
+    'SCALE_FACTOR': 'Deprecated; use RESOLUTION and TRACK_WIDTH_PT for workbook width.',
     'HIR_CUTOFF': 'HIR minimum segment length in cM.',
     'FIR_CUTOFF': 'FIR cutoff in cM.',
     'X_HIR_CUTOFF': 'X chromosome HIR cutoff in cM.',
@@ -686,16 +686,16 @@ class VPConfigBoaFrame(wx.Frame):
               15), size=wx.Size(76, 17), style=0)
 
         self.resolutionSpin = wx.SpinCtrl(id=wxID_VPCONFIGBOAFRAMERESOLUTIONSPIN,
-              initial=1, max=1000, min=0, name='resolutionSpin',
+              initial=5, max=1000, min=1, name='resolutionSpin',
               parent=self.numericPanel, pos=wx.Point(130, 13), size=wx.Size(100,
               21), style=wx.SP_ARROW_KEYS)
 
-        self.arpToleranceLabel = wx.StaticText(label='ARP_TOLERANCE',
+        self.arpToleranceLabel = wx.StaticText(label='RP tolerance (kb)',
               name='arpToleranceLabel', parent=self.numericPanel,
-              pos=wx.Point(13, 46), size=wx.Size(99, 17), style=0)
+              pos=wx.Point(13, 46), size=wx.Size(115, 17), style=0)
 
         self.arpToleranceSpin = wx.SpinCtrl(id=wxID_VPCONFIGBOAFRAMEARPTOLERANCESPIN,
-              initial=5, max=1000, min=0, name='arpToleranceSpin',
+              initial=250, max=1000, min=0, name='arpToleranceSpin',
               parent=self.numericPanel, pos=wx.Point(130, 44), size=wx.Size(100,
               21), style=wx.SP_ARROW_KEYS)
 
@@ -902,11 +902,8 @@ class VPConfigBoaFrame(wx.Frame):
         event.Skip()
 
     def _resolve_startup_config_path(self):
-        local_config = os.path.join(os.getcwd(), 'VP_configV1.py')
-        if os.path.exists(local_config):
-            return local_config
-
-        return os.path.join(os.path.dirname(__file__), 'VP_configV1.py')
+        from visual_phaser.config_paths import default_config_path
+        return str(default_config_path(__file__))
 
     def _build_controls_map(self):
         return {
