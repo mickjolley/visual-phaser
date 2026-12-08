@@ -8,7 +8,7 @@ WORKING_DIRECTORY: Folder where the .xlsx and .py files will be stored.
 
 MAP_PATH: Path to folder containing min_map.txt.
 
-SIBLINGS: Two minimum. Files must contain "_raw_dna" after the name. 
+SIBLINGS: Two minimum. Files must contain "_raw_dna" after the name.
 
 PHASED_FILES: Enter comma-separated names of the individuals in phased files to
 be compared to each other. They will not be compared to siblings. The default
@@ -98,16 +98,16 @@ WORKING_DIRECTORY = r'*********'
 MAP_PATH = r'********'
 
 # SIBLINGS to be compared. Make sure that no two files share the same name.
-SIBLINGS = ['****','****','****']
+SIBLINGS = [] # example: ['Moe','Larry','Curly']
 
 # Phased files to be compared to each other.
-PHASED_FILES = ['****','****','****']
+PHASED_FILES = [] # example: ['Tom','Dick','Harry']
 
 # Evil Twin files to be compared to SIBLINGS.
-EVIL_TWINS = ['****','****','****']
+EVIL_TWINS = [] # example: ['Jill','Jane','John']
 
 # COUSINS to be compared with SIBLINGS in a pre-existing file.
-COUSINS = ['****','****','****']
+COUSINS = [] # example: ['Neil','Geddy','Alex']
 
 # Chromosome selected. Leave empty to select all the chromosomes.
 CHROMOSOMES = []

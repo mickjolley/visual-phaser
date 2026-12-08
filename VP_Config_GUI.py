@@ -19,10 +19,10 @@ TOOLTIPS = {
     'FILES_PATH': 'Path to folder where the DNA files are stored.',
     'WORKING_DIRECTORY': 'Folder where the .xlsx and .py files will be stored.',
     'MAP_PATH': 'Path to folder containing min_map.txt.',
-      'SIBLINGS': 'Comma-separated names of the individuals to compare. Names are case-sensitive.',
-      'PHASED_FILES': 'Comma-separated names of the individuals in phased files to compare with each other. Names are case-sensitive.',
-      'EVIL_TWINS': 'Comma-separated names of the individuals in evil-twin files to compare against all siblings. Names are case-sensitive.',
-      'COUSINS': 'Comma-separated names of the individuals to compare against siblings in an existing workbook. Names are case-sensitive.',
+      'SIBLINGS': 'Comma-separated names of the individuals to compare. Names are case-sensitive.\nExample: Moe, Larry, Curly',
+      'PHASED_FILES': 'Comma-separated names of the individuals in phased files to compare with each other. Names are case-sensitive.\nExample: Tom, Dick, Harry',
+      'EVIL_TWINS': 'Comma-separated names of the individuals in evil-twin files to compare against all siblings. Names are case-sensitive.\nExample: Jill, Jane, John',
+      'COUSINS': 'Comma-separated names of the individuals to compare against siblings in an existing workbook. Names are case-sensitive.\nExample: Neil, Geddy, Alex',
     'CHROMOSOMES': 'Comma-separated chromosome numbers. Leave empty for all.',
     'EXCEL_FILE_NAME': 'Name of the output workbook without .xlsx.',
     'SHOW_NO_MATCHES': 'Set False to hide no-match rows.',
@@ -53,6 +53,7 @@ TOOLTIPS = {
 
 LIST_FIELDS = ('SIBLINGS', 'COUSINS', 'CHROMOSOMES')
 LINE_LIST_FIELDS = ('PHASED_FILES', 'EVIL_TWINS')
+KIT_LIST_FIELDS = ('SIBLINGS', 'PHASED_FILES', 'EVIL_TWINS', 'COUSINS')
 BOOLEAN_FIELDS = (
     'SHOW_NO_MATCHES', 'CHROM_TRUE_SIZE', 'LINEAR_CHROMOSOME', 'MERGE_FILES',
     'AUTO_REC_PNTS', 'AUTO_RP_ASSIGN', 'REPAIR_FILES', 'FIR_TABLES',
@@ -64,6 +65,12 @@ INTEGER_FIELDS = (
 )
 FLOAT_FIELDS = ('SCALE_FACTOR',)
 RAW_STRING_FIELDS = ('FILES_PATH', 'WORKING_DIRECTORY', 'MAP_PATH', 'LINUX_FONT_STRING')
+
+
+def _without_placeholder_names(values):
+    """Treat the template's asterisk-only kit names as unused list entries."""
+    return [value for value in values if value.strip() and
+            re.fullmatch(r'\*+', value.strip().strip("'\"").strip()) is None]
 
 
 def create(parent):
@@ -1006,6 +1013,8 @@ class VPConfigBoaFrame(wx.Frame):
         return repr(str(value))
 
     def _collect_control_value(self, var_name, control):
+        if var_name in KIT_LIST_FIELDS:
+            return _without_placeholder_names(self._split_comma_list(control.GetValue()))
         if var_name in LIST_FIELDS:
             return self._split_comma_list(control.GetValue())
         if var_name in LINE_LIST_FIELDS:
@@ -1020,7 +1029,9 @@ class VPConfigBoaFrame(wx.Frame):
         return control.GetValue()
 
     def _populate_control(self, var_name, control, value):
-        if var_name in LIST_FIELDS:
+        if var_name in KIT_LIST_FIELDS:
+            control.SetValue(', '.join(str(item) for item in _without_placeholder_names(value)))
+        elif var_name in LIST_FIELDS:
             control.SetValue(', '.join(str(item) for item in value))
         elif var_name in LINE_LIST_FIELDS:
                   control.SetValue(', '.join(str(item) for item in value))
@@ -1087,13 +1098,18 @@ class VPConfigBoaFrame(wx.Frame):
                 exec(config_file.read(), {}, local_dict)
 
             self._loading_controls = True
+            placeholders_removed = False
             for var_name, control in self.controls.items():
                 if var_name in local_dict:
+                    if var_name in KIT_LIST_FIELDS:
+                        names = local_dict[var_name]
+                        placeholders_removed |= _without_placeholder_names(names) != names
                     self._populate_control(var_name, control, local_dict[var_name])
             self._loading_controls = False
 
-            self._is_dirty = False
-            self._set_status('Configuration loaded successfully')
+            self._is_dirty = placeholders_removed
+            self._set_status('Placeholder names cleared; save configuration before running'
+                             if placeholders_removed else 'Configuration loaded successfully')
         except Exception as error:
             self._loading_controls = False
             self._set_status('Error loading configuration: %s' % error)
