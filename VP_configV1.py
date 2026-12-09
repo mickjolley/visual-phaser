@@ -53,10 +53,6 @@ Distinct pairs vote; tied votes remain unresolved and are flagged for review. Th
 REPAIR_FILES: Converts isolated NIR and HIR SNPs to FIR. Converts isolated
 NIR SNPs to HIR. Default = True.
 
-SCALE_FACTOR: Deprecated GUI/config compatibility only. New workbooks use
-TRACK_WIDTH_PT and saved column geometry. Offline layouts use estimated dimensions;
-Excel COM measurement is optional.
-
 HIR_CUTOFF: Default value = 7 cM
 
 FIR_CUTOFF: Default value = 1 cM.
@@ -144,9 +140,6 @@ AUTO_RP_ASSIGN = True
 # Repair files. Converts isolated NIR and HIR SNPs to FIR. Converts isolated
 # NIR SNPs to HIR.
 REPAIR_FILES = True
-
-# Deprecated compatibility field; new layout uses measured points.
-SCALE_FACTOR = 0.1355  # Deprecated GUI compatibility only; unused by fork layout.
 
 # Fork options. Existing GUI preserves these additional assignments on save.
 # Offline creation, cousin append and realignment work without Excel/COM.

@@ -36,7 +36,6 @@ TOOLTIPS = {
     'ARP_TOLERANCE': 'Physical RP grouping distance in kb, independent of display width and RESOLUTION.',
     'AUTO_RP_ASSIGN': 'True to assign recombination points automatically.',
     'REPAIR_FILES': 'True to repair isolated NIR and HIR SNPs.',
-    'SCALE_FACTOR': 'Deprecated; use RESOLUTION and TRACK_WIDTH_PT for workbook width.',
     'HIR_CUTOFF': 'HIR minimum segment length in cM.',
     'FIR_CUTOFF': 'FIR cutoff in cM.',
     'X_HIR_CUTOFF': 'X chromosome HIR cutoff in cM.',
@@ -65,7 +64,6 @@ INTEGER_FIELDS = (
     'RESOLUTION', 'ARP_TOLERANCE', 'HIR_CUTOFF', 'FIR_CUTOFF', 'X_HIR_CUTOFF',
     'X_FIR_CUTOFF', 'HIR_SNP_MIN', 'FIR_SNP_MIN', 'MM_DIST'
 )
-FLOAT_FIELDS = ('SCALE_FACTOR',)
 RAW_STRING_FIELDS = ('FILES_PATH', 'WORKING_DIRECTORY', 'MAP_PATH', 'LINUX_FONT_STRING')
 
 
@@ -140,7 +138,6 @@ def create(parent):
  wxID_VPCONFIGBOAFRAMESAVEASBUTTON, wxID_VPCONFIGBOAFRAMESAVEBUTTON,
  wxID_VPCONFIGBOAFRAMESAVESEGFILESCOMBO,
  wxID_VPCONFIGBOAFRAMESAVESEGFILESLABEL,
- wxID_VPCONFIGBOAFRAMESCALEFACTORLABEL, wxID_VPCONFIGBOAFRAMESCALEFACTORTEXT,
  wxID_VPCONFIGBOAFRAMESCALEONCOMBO, wxID_VPCONFIGBOAFRAMESCALEONLABEL,
  wxID_VPCONFIGBOAFRAMESHOWNOMATCHESCOMBO,
  wxID_VPCONFIGBOAFRAMESHOWNOMATCHESLABEL, wxID_VPCONFIGBOAFRAMESIBLINGSLABEL,
@@ -155,7 +152,7 @@ def create(parent):
  wxID_VPCONFIGBOAFRAMEWORKINGDIRTEXT, wxID_VPCONFIGBOAFRAMEXFIRCUTOFFLABEL,
  wxID_VPCONFIGBOAFRAMEXFIRCUTOFFSPIN, wxID_VPCONFIGBOAFRAMEXHIRCUTOFFLABEL,
  wxID_VPCONFIGBOAFRAMEXHIRCUTOFFSPIN,
-] = [wx.NewIdRef() for _init_ctrls in range(114)]
+] = [wx.NewIdRef() for _init_ctrls in range(112)]
 
 
 [wxID_VPCONFIGBOAFRAMEEXITITEM, wxID_VPCONFIGBOAFRAMELOADITEM,
@@ -196,9 +193,6 @@ class VPConfigBoaFrame(wx.Frame):
         parent.Add(self.mmDistLabel, 0, border=5,
               flag=int(wx.ALIGN_CENTER_VERTICAL) | int(wx.ALL))
         parent.Add(self.mmDistSpin, 0, border=5, flag=wx.ALL)
-        parent.Add(self.scaleFactorLabel, 0, border=5,
-              flag=int(wx.ALIGN_CENTER_VERTICAL) | int(wx.ALL))
-        parent.Add(self.scaleFactorText, 0, border=5, flag=wx.ALL)
         parent.Add(self.workbookBackendLabel, 0, border=5,
               flag=int(wx.ALL) | int(wx.ALIGN_CENTER_VERTICAL))
         parent.Add(self.workbookBackendControl, 0, border=5, flag=wx.ALL)
@@ -836,15 +830,6 @@ class VPConfigBoaFrame(wx.Frame):
               parent=self.numericPanel, pos=wx.Point(146, 261),
               size=wx.Size(100, 21), style=wx.SP_ARROW_KEYS)
 
-        self.scaleFactorLabel = wx.StaticText(label='SCALE_FACTOR',
-              name='scaleFactorLabel', parent=self.numericPanel,
-              pos=wx.Point(13, 294), size=wx.Size(89, 17), style=0)
-
-        self.scaleFactorText = wx.TextCtrl(id=wxID_VPCONFIGBOAFRAMESCALEFACTORTEXT,
-              name='scaleFactorText', parent=self.numericPanel,
-              pos=wx.Point(146, 292), size=wx.Size(100, 21), style=0,
-              value='0.1355')
-
         self.excelFileNameLabel = wx.StaticText(label='EXCEL_FILE_NAME',
               name='excelFileNameLabel', parent=self.pathsPanel, pos=wx.Point(8,
               159), size=wx.Size(140, 17), style=0)
@@ -1185,7 +1170,6 @@ class VPConfigBoaFrame(wx.Frame):
             'ARP_TOLERANCE': self.arpToleranceSpin,
             'AUTO_RP_ASSIGN': self.autoRpAssignCombo,
             'REPAIR_FILES': self.repairFilesCombo,
-            'SCALE_FACTOR': self.scaleFactorText,
             'HIR_CUTOFF': self.hirCutoffSpin,
             'FIR_CUTOFF': self.firCutoffSpin,
             'X_HIR_CUTOFF': self.xHirCutoffSpin,
@@ -1265,8 +1249,6 @@ class VPConfigBoaFrame(wx.Frame):
             return 'True' if value else 'False'
         if var_name in INTEGER_FIELDS:
             return str(int(value))
-        if var_name in FLOAT_FIELDS:
-            return str(float(value))
         return repr(str(value))
 
     def _collect_control_value(self, var_name, control):
@@ -1285,8 +1267,6 @@ class VPConfigBoaFrame(wx.Frame):
             return control.GetValue() == 'True'
         if var_name in INTEGER_FIELDS:
             return control.GetValue()
-        if var_name in FLOAT_FIELDS:
-            return float(control.GetValue())
         return control.GetValue()
 
     def _populate_control(self, var_name, control, value):

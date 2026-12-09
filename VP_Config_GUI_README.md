@@ -16,7 +16,7 @@ A wxPython-based graphical user interface for editing the Visual Phaser `VP_conf
 - **Configuration Options**:
   - **Boolean Settings**: True/False dropdowns for all boolean parameters
   - **Numeric Parameters**: Spin controls for integer values (RESOLUTION, ARP_TOLERANCE, etc.)
-  - **Float Parameters**: Text input for SCALE_FACTOR
+  - **Track Width**: Text input for TRACK_WIDTH_PT
   - **Text Fields**: Direct text entry for other configuration values
 
 - **Tooltips**: Context-sensitive help from the original configuration file comments displayed on mouseover
@@ -170,7 +170,7 @@ The GUI uses an automatic version detection system to select which Visual_Phaser
 - **MM_DIST**: Distance between mismatches to end segment (Kbs)
 
 ### Advanced
-- **SCALE_FACTOR**: Column width per pixel factor
+- **TRACK_WIDTH_PT**: Base track width in points, multiplied by RESOLUTION
 - **SCALE_ON**: Enable/disable scale display
 - **FREEZE_COLUMN**: Column to freeze in display
 - **LINUX_FONT_STRING**: Font path for Linux systems

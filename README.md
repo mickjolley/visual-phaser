@@ -325,9 +325,7 @@ KIT_FILES = {'Alice': 'vendor_export_123.txt'}
    - RESOLUTION: In the fork, this controls display width only; it does not alter RP
      genomic positions or tolerance. `1` is the original size and `5` requests
      five times the base track width. Keep it within practical spreadsheet limits.
-   - SCALE_FACTOR: Legacy setting only. The fork does not use it for genetic candidates,
-     the shared physical genomic axis or current continuous graphics. Use
-     `TRACK_WIDTH_PT` and `RESOLUTION` for track sizing.
+   - TRACK_WIDTH_PT: Base track width in points, multiplied by `RESOLUTION`.
    - CHROM_TRUE_SIZE: The fork uses continuous physical chromosome geometry in columns;
      current workbook graphics share this BP-to-column mapping.
    - LINEAR_CHROMOSOME: Default `True` uses cM-linear chromosome geometry from the

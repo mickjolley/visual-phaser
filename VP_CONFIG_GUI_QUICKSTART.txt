@@ -97,7 +97,7 @@ QUALITY PARAMETERS:
   • MM_DIST             - Mismatch distance (Kbs)
 
 ADVANCED:
-  • SCALE_FACTOR        - Column width per pixel adjustment
+  • TRACK_WIDTH_PT      - Base track width in points
   • SCALE_ON            - Enable/disable scale display
   • FREEZE_COLUMN       - Column to freeze in display
   • LINUX_FONT_STRING   - Font path (Linux only)

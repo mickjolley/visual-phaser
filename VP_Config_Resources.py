@@ -230,13 +230,6 @@ FIELD_DEFINITIONS = {
         'default': 1000,
     },
 
-    # Float Fields
-    'SCALE_FACTOR': {
-        'type': 'float',
-        'label': 'Scale Factor',
-        'tooltip': 'The column width per pixel factor. Default value = 0.1351.',
-        'default': 0.1355,
-    },
     'WORKBOOK_BACKEND': {
         'type': 'choice', 'label': 'Workbook backend', 'default': 'offline',
         'choices': ['offline', 'com'],
@@ -344,7 +337,6 @@ FIELD_SECTIONS = {
         'HIR_SNP_MIN',
         'FIR_SNP_MIN',
         'MM_DIST',
-        'SCALE_FACTOR',
     ],
     'Other Settings': [
         'FREEZE_COLUMN',
