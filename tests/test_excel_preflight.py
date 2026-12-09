@@ -13,14 +13,14 @@ from visual_phaser.workbook import check_excel_backend, excel_session
 def automation(monkeypatch):
     calls = []
     pythoncom = ModuleType('pythoncom')
-    pythoncom.CoInitialize = lambda: calls.append('initialize')
-    pythoncom.CoUninitialize = lambda: calls.append('uninitialize')
     class ComError(Exception):
         pass
-    pythoncom.com_error = ComError
+    pythoncom.__dict__.update(CoInitialize=lambda: calls.append('initialize'),
+                              CoUninitialize=lambda: calls.append('uninitialize'),
+                              com_error=ComError)
     client = ModuleType('win32com.client')
     package = ModuleType('win32com')
-    package.client = client
+    package.__dict__['client'] = client
     for name, module in [('pythoncom', pythoncom), ('win32com', package), ('win32com.client', client)]:
         monkeypatch.setitem(sys.modules, name, module)
     return pythoncom, client, calls

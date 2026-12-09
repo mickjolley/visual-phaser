@@ -8,7 +8,7 @@ from pathlib import Path
 import posixpath
 import re
 import tempfile
-from typing import Dict, Sequence, Tuple
+from typing import Dict, MutableMapping, Sequence, Tuple
 from uuid import uuid4
 import xml.etree.ElementTree as ET
 import zipfile
@@ -224,7 +224,7 @@ def read_edits(path, project, selected, realign):
         wb.close()
 
 
-def replace_graphics(parts: Dict[str, bytes], sheet_part: str, root: ET.Element,
+def replace_graphics(parts: MutableMapping[str, bytes], sheet_part: str, root: ET.Element,
                      pictures: Sequence[Tuple[str, int, int, Path]]) -> str:
     rels_part = relpart(sheet_part)
     rels = ET.fromstring(parts[rels_part]) if rels_part in parts else ET.Element(q("Relationships", P))

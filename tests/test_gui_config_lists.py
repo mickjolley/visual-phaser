@@ -5,7 +5,7 @@ from pathlib import Path
 import runpy
 import sys
 from types import SimpleNamespace
-from typing import Any, Dict
+from typing import Any, Callable, Dict
 from unittest.mock import patch
 
 import pytest
@@ -34,6 +34,8 @@ class ConfigControls:
     fork_controls: Dict[str, Any]
     numericPanel: Any
     numericGridSizer: Any
+    mmDistSpin: Any
+    SetTitle: Callable[[str], None]
     _split_comma_list = VPConfigBoaFrame._split_comma_list
     _collect_control_value = VPConfigBoaFrame._collect_control_value
     _populate_control = VPConfigBoaFrame._populate_control
@@ -43,7 +45,7 @@ class ConfigControls:
     SaveConfig = VPConfigBoaFrame.SaveConfig
     OnSaveAsButton = VPConfigBoaFrame.OnSaveAsButton
     _default_value_for_field = VPConfigBoaFrame._default_value_for_field
-    _init_fork_algorithm_controls = VPConfigBoaFrame._init_fork_algorithm_controls
+    _configure_fork_algorithm_controls = VPConfigBoaFrame._configure_fork_algorithm_controls
     _bind_dirty_events = VPConfigBoaFrame._bind_dirty_events
     _on_control_modified = VPConfigBoaFrame._on_control_modified
     _load_defaults_from_field_definitions = VPConfigBoaFrame._load_defaults_from_field_definitions
@@ -214,19 +216,55 @@ def test_fork_controls_are_created_with_defaults_and_dirty_events(monkeypatch):
     class Spin(Widget):
         pass
 
-    toolkit = VPConfigBoaFrame._init_fork_algorithm_controls.__globals__["wx"]
+    toolkit = VPConfigBoaFrame._configure_fork_algorithm_controls.__globals__["wx"]
     for name, value in dict(StaticText=Widget, TextCtrl=Text, ComboBox=Choice, SpinCtrl=Spin,
-                            Size=lambda *args: args, ALL=1, ALIGN_CENTER_VERTICAL=2, EXPAND=4,
+                            Size=lambda *args: args, Point=lambda *args: args,
+                            ALL=1, ALIGN_CENTER_VERTICAL=2, EXPAND=4,
                             CB_READONLY=8, TE_MULTILINE=16, EVT_TEXT="text",
                             EVT_COMBOBOX="choice", EVT_SPINCTRL="spin").items():
         monkeypatch.setattr(toolkit, name, value, raising=False)
     events = []
     gui = ConfigControls("SIBLINGS", "")
     gui.mmDistSpin = SimpleNamespace(GetSize=lambda: SimpleNamespace(width=100))
-    gui.numericPanel = SimpleNamespace(Layout=lambda: events.append("layout"),
+    gui.numericPanel = SimpleNamespace(SetScrollRate=lambda *args: events.append(("scroll", args)),
+                                       Layout=lambda: events.append("layout"),
                                        FitInside=lambda: events.append("fit"))
-    gui.numericGridSizer = SimpleNamespace(Add=lambda *args: events.append(args))
-    gui._init_fork_algorithm_controls()
+    gui.numericGridSizer = SimpleNamespace(Add=lambda *args, **kwargs: events.append((args[0], args[1], kwargs['flag'])))
+    # Execute the actual Designer declarations and sizer collection, then
+    # configure the existing widgets as the frame constructor does at runtime.
+    root = Path(__file__).resolve().parents[1]
+    tree = ast.parse((root / "VP_Config_GUI.py").read_text(encoding="utf-8"))
+    frame = next(node for node in tree.body if isinstance(node, ast.ClassDef)
+                 and node.name == "VPConfigBoaFrame")
+    init = next(node for node in frame.body if isinstance(node, ast.FunctionDef)
+                and node.name == "_init_ctrls")
+    configure = next(node for node in frame.body if isinstance(node, ast.FunctionDef)
+                     and node.name == "_configure_fork_algorithm_controls")
+    controls_map = next(node.value for node in ast.walk(configure)
+                        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Dict))
+    control_attrs = {node.attr for node in controls_map.values if isinstance(node, ast.Attribute)}
+    assert len(control_attrs) == len(FORK_FIELDS)
+    label_attrs = {name.removesuffix("Control") + "Label" for name in control_attrs}
+    declarations = [node for node in init.body if isinstance(node, ast.Assign)
+                    and isinstance(node.targets[0], ast.Attribute)
+                    and node.targets[0].attr in control_attrs | label_attrs]
+    assert len(declarations) == len(FORK_FIELDS) * 2
+    for name, value in dict(DefaultPosition=(-1, -1), DefaultSize=(-1, -1),
+                            SP_ARROW_KEYS=32).items():
+        monkeypatch.setattr(toolkit, name, value, raising=False)
+    context = dict(VPConfigBoaFrame._configure_fork_algorithm_controls.__globals__,
+                   self=gui, int=int)
+    for node in declarations:
+        exec(compile(ast.Module(body=[node], type_ignores=[]), "<designer>", "exec"), context)
+    collection = next(node for node in frame.body if isinstance(node, ast.FunctionDef)
+                      and node.name == "_init_coll_numericGridSizer_Items")
+    context["parent"] = gui.numericGridSizer
+    for node in collection.body:
+        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
+            args = node.value.args
+            if args and isinstance(args[0], ast.Attribute) and args[0].attr in control_attrs | label_attrs:
+                exec(compile(ast.Module(body=[node], type_ignores=[]), "<designer>", "exec"), context)
+    gui._configure_fork_algorithm_controls()
     assert tuple(gui.fork_controls) == FORK_FIELDS
     gui.controls = gui.fork_controls
     gui._bind_dirty_events()
@@ -235,7 +273,7 @@ def test_fork_controls_are_created_with_defaults_and_dirty_events(monkeypatch):
         assert len(control.bindings) == 1
         assert name in control.tooltip
         if FIELD_DEFINITIONS[name]['type'] == 'mapping':
-            assert control.minimum_size == (280, 75)
+            assert control.options['size'] == (280, 75)
         else:
             assert control.initial_size == (100, -1)
         addition = next(item for item in events if isinstance(item, tuple) and item[0] is control)
@@ -374,3 +412,33 @@ def test_save_as_dialog_success_cancel_and_failure(tmp_path, monkeypatch, accept
     else:
         assert gui.config_path == str(original) and gui._is_dirty
         assert not destination.exists()
+
+
+def test_boa_managed_methods_keep_runtime_logic_outside_designer():
+    root = Path(__file__).resolve().parents[1]
+    source = (root / "VP_Config_GUI.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    frame = next(node for node in tree.body if isinstance(node, ast.ClassDef)
+                 and node.name == "VPConfigBoaFrame")
+    managed = [node for node in frame.body if isinstance(node, ast.FunctionDef)
+               and node.name.startswith("_init_")]
+    # Boa parses every _init_* method and drops statements it cannot represent.
+    for method in managed:
+        if method.name.startswith("_init_coll_") and method.name.endswith("Sizer_Items"):
+            # Boa splits collections at blank lines into setup, items and
+            # teardown. An internal separator drops later sizer items on save.
+            lines = source.splitlines()[method.body[0].lineno-1:method.body[-1].end_lineno]
+            assert all(line.strip() for line in lines), method.name
+        for node in method.body:
+            assert isinstance(node, (ast.Assign, ast.Expr))
+            value = node.value
+            assert isinstance(value, ast.Call)
+        assert not any(isinstance(node, ast.Attribute) and node.attr == "SetScrollRate"
+                       for node in ast.walk(method))
+    # The runtime helper must be called after the generated widget declarations.
+    constructor = next(node for node in frame.body if isinstance(node, ast.FunctionDef)
+                       and node.name == "__init__")
+    calls = [node.value.func.attr for node in constructor.body
+             if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call)
+             and isinstance(node.value.func, ast.Attribute)]
+    assert calls.index("_init_ctrls") < calls.index("_configure_fork_algorithm_controls")

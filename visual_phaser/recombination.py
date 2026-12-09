@@ -37,7 +37,7 @@ def select_recombination_points(data, siblings, map_bp, map_cm, *, resolution=1,
         else:
             positions = (np.intersect1d(positions, observed, assume_unique=True) if merge_files
                          else np.union1d(positions, observed))
-    if len(positions) < 2:
+    if positions is None or len(positions) < 2:
         return [], [0, end]
     sample = positions
     if tolerance_units == "bins":

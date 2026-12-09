@@ -143,7 +143,7 @@ def load_DNA_file(ind):
             df[ind + '-allele1'].eq('G') | df[ind + '-allele2'].eq('G')]
             
             df= df.astype({'chromosome': int, 'position': int})
-            df = df[df['chromosome'] <24]
+            df = df.loc[df['chromosome'] <24]
             
             df = df.drop_duplicates(subset = ['chromosome','position'])
             

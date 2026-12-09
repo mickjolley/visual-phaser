@@ -185,6 +185,7 @@ def test_stop_terminates_spawned_parent_and_child(tmp_path):
     kernel.CloseHandle.argtypes = [wintypes.HANDLE]
     child_handle = None
     child_pid = None
+    assert parent.stdout is not None
     try:
         assert parent.stdout.readline().strip() == 'READY'
         child_pid = int(child_pid_path.read_text())

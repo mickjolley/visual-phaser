@@ -195,7 +195,10 @@ def excel_session(path=None):
         raise RuntimeError("Excel COM backend requires pywin32 and desktop Microsoft Excel. "
                            "Select Workbook backend = offline in Algorithm Factors and save to run without Excel.") from error
     pythoncom.CoInitialize()
-    app, wb, settings = None, None, {}
+    app = None
+    # pywin32 exposes workbook members dynamically through IDispatch.
+    wb: Any = None
+    settings = {}
     try:
         try:
             app = win32com.client.DispatchEx("Excel.Application")

@@ -2,7 +2,7 @@
 import bisect
 from itertools import accumulate
 import math
-from typing import Sequence, TypeVar
+from typing import Generic, Sequence, TypeVar, Union
 from PIL import Image, ImageDraw, ImageFont
 from .coordinates import piecewise_x, interpolate
 from .packed import PackedRows, CompressedRows
@@ -25,9 +25,10 @@ def state_intervals(frame, max_gap_bp=1000000):
 Interval = TypeVar("Interval", bound=Sequence)
 
 
-class IntervalIndex:
+class IntervalIndex(Generic[Interval]):
     """Find overlapping intervals without rescanning a whole chromosome per tile."""
-    def __init__(self, rows: Sequence[Interval]):
+    def __init__(self, rows: Union[Sequence[Interval], PackedRows, CompressedRows]):
+        self.rows: Union[Sequence[Interval], PackedRows]
         if isinstance(rows, CompressedRows):
             rows = rows.unpack()
         if isinstance(rows, PackedRows):

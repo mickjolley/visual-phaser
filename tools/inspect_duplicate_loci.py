@@ -19,17 +19,17 @@ def main():
         data, _ = read_table(path)
         data["chromosome"] = pd.to_numeric(data.chromosome.str.upper().str.replace("CHR", "", regex=False).replace({"X": "23", "XY": "23"}), errors="coerce")
         data["position"] = pd.to_numeric(data.position, errors="coerce")
-        data = data[data.chromosome.between(1, 23) & (data.position > 0)]
+        data = data.loc[data.chromosome.between(1, 23) & (data.position > 0)]
         keys = ["chromosome", "position"]
-        dup = data[data.duplicated(keys, keep=False)].copy()
+        dup = data.loc[data.duplicated(subset=keys, keep=False)].copy()
         for column in ("allele1", "allele2"):
             dup[column] = dup[column].fillna("").str.strip().str.upper()
             dup.loc[~dup[column].isin(list("ACGT")), column] = "X"
-        alleles = np.sort(dup[["allele1", "allele2"]].to_numpy(), axis=1)
+        alleles = np.sort(dup.loc[:, ["allele1", "allele2"]].to_numpy(), axis=1)
         dup["call"] = pd.Series(alleles[:, 0], index=dup.index) + pd.Series(alleles[:, 1], index=dup.index)
         groups = dup.groupby(keys)
         conflicting = groups.call.nunique().gt(1)
-        complete = dup[(dup.allele1 != "X") & (dup.allele2 != "X")]
+        complete = dup.loc[(dup.allele1 != "X") & (dup.allele2 != "X")]
         observed_conflicts = complete.groupby(keys).call.nunique().gt(1)
         print(json.dumps({"kit": i, "duplicate_position_groups": len(groups),
                           "different_normalized_call_groups": int(conflicting.sum()),

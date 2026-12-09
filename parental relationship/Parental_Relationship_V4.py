@@ -123,7 +123,7 @@ def _normalize_dna_dataframe(df, no_call_val='?'):
 
     # Filter for valid genetic letters or the designated no-call value
     valid_alleles = {"A", "T", "C", "G"}
-    df = df[df["allele1"].isin(valid_alleles) & df["allele2"].isin(valid_alleles)]
+    df = df.loc[df["allele1"].isin(list(valid_alleles)) & df["allele2"].isin(list(valid_alleles))]
         
     return df
 
@@ -197,7 +197,7 @@ def agnostic_load_individual_dna(ind, files_path, no_call_val='?', return_error=
             
             # Filter for valid genetic letters or the designated no-call value
             valid_alleles = {"A", "T", "C", "G", no_call_val}
-            df = df[df["allele1"].isin(valid_alleles) & df["allele2"].isin(valid_alleles)]
+            df = df.loc[df["allele1"].isin(list(valid_alleles)) & df["allele2"].isin(list(valid_alleles))]
 
             df = _normalize_dna_dataframe(df, no_call_val)
 
@@ -628,8 +628,8 @@ if __name__ == "__main__":
     # STEP 4: Parallel Processing Loop
     with ThreadPoolExecutor(max_workers=multiprocessing.cpu_count()) as executor:
         futures = {executor.submit(thread_chromosome, c, individuals, FILES_PATH,
-                   dmap_source[dmap_source["Chromosome"] == c].sort_values("Position")["Position"].values,
-                   dmap_source[dmap_source["Chromosome"] == c].sort_values("Position")["cM"].values,
+                   dmap_source.loc[dmap_source["Chromosome"] == c].sort_values("Position")["Position"].values,
+                   dmap_source.loc[dmap_source["Chromosome"] == c].sort_values("Position")["cM"].values,
                    chr_lens[c-1], SIBLINGS, config_params): c for c in chrom_list}
 
         chromosome_results = {}

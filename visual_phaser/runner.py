@@ -63,7 +63,7 @@ def export_run(stage, name, project, run):
     table = table.sort_values(["Pair ID", "Chr", "Type", "Start"])
     prefix = name + ("_run_" + run["id"] if run["mode"] == "cousins" else "")
     table.to_csv(stage / (prefix + "_segments.csv"), index=False)
-    painter = table[table.Type == "HIR"][["Chr", "Start", "End", "cM", "SNPs", "Pair"]].copy()
+    painter = table.loc[table.Type == "HIR", ["Chr", "Start", "End", "cM", "SNPs", "Pair"]].copy()
     painter.columns = ["Chr", "Start Position", "End Position", "cM", "SNPs", "Match"]
     painter.to_csv(stage / (prefix + "_dnapainter.csv"), index=False)
     payload = dict(run, project_id=project["id"], assembly="GRCh37", segment_rows=rows)
@@ -107,9 +107,10 @@ def compare_pair(pair, chrom, dna, cfg, map_bp, map_cm, engine):
             before = frame["match"].to_numpy(copy=True) if not graphics_only else None
             frame = engine.legacy_repair(frame, setting(cfg, "FIR_SNP_MIN", 75), setting(cfg, "MM_DIST", 1000))
             after, positions = frame["match"].to_numpy(), frame.position.to_numpy()
-            result["repair_log"] = [{"bp": int(positions[i]), "before": str(before[i]),
-                                     "after": str(after[i]), "rule": "legacy", "reason": "upstream compatibility"}
-                                    for i in (np.flatnonzero(before != after) if not graphics_only else [])]
+            if before is not None:
+                result["repair_log"] = [{"bp": int(positions[i]), "before": str(before[i]),
+                                         "after": str(after[i]), "rule": "legacy", "reason": "upstream compatibility"}
+                                        for i in np.flatnonzero(before != after)]
         else:
             frame, result["repair_log"] = repair(frame, setting(cfg, "FIR_SNP_MIN", 75), setting(cfg, "MM_DIST", 1000), audit=not graphics_only)
     prefix = "X_" if chrom == 23 else ""

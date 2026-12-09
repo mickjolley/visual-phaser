@@ -83,7 +83,7 @@ class TestCrossBuildComparison:
     def test_explicit_zero_tolerance_remains_available(self, vp):
         first, _ = _same_person_two_builds()
         second = first.copy()
-        second.loc[0, 'position'] += 1
+        second.loc[0, 'position'] = second['position'].to_numpy(dtype=np.int64)[0] + 1
         assert vp.check_coordinate_consistency({'kit-A': first, 'kit-B': second}, tolerance=0)
 
     def test_build_mismatch_is_detected_rather_than_silently_dropping_snps(self, vp):

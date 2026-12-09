@@ -26,6 +26,8 @@ def initialize_engine(engine_path):
     try:
         sys.argv = [engine_path]
         spec = importlib.util.spec_from_file_location("vp_worker_engine", engine_path)
+        if spec is None or spec.loader is None:
+            raise ImportError("Cannot load Visual Phaser worker engine: " + str(engine_path))
         _engine = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(_engine)
     finally:

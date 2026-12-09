@@ -80,6 +80,8 @@ def create(parent):
 
 
 [wxID_VPCONFIGBOAFRAME, wxID_VPCONFIGBOAFRAMEACTIONSSPACERPANEL,
+ wxID_VPCONFIGBOAFRAMEAPPENDPOLICYCONTROL,
+ wxID_VPCONFIGBOAFRAMEAPPENDPOLICYLABEL,
  wxID_VPCONFIGBOAFRAMEARPTOLERANCELABEL,
  wxID_VPCONFIGBOAFRAMEARPTOLERANCESPIN, wxID_VPCONFIGBOAFRAMEAUTORECPNTSCOMBO,
  wxID_VPCONFIGBOAFRAMEAUTORECPNTSLABEL,
@@ -88,11 +90,16 @@ def create(parent):
  wxID_VPCONFIGBOAFRAMEBROWSEFILESPATHBUTTON,
  wxID_VPCONFIGBOAFRAMEBROWSEMAPPATHBUTTON,
  wxID_VPCONFIGBOAFRAMEBROWSEWORKINGDIRBUTTON,
+ wxID_VPCONFIGBOAFRAMEBUILDMARKERSCONTROL,
+ wxID_VPCONFIGBOAFRAMEBUILDMARKERSLABEL,
  wxID_VPCONFIGBOAFRAMECHROMOSOMESLABEL, wxID_VPCONFIGBOAFRAMECHROMOSOMESTEXT,
  wxID_VPCONFIGBOAFRAMECHROMTRUESIZECOMBO,
  wxID_VPCONFIGBOAFRAMECHROMTRUESIZELABEL, wxID_VPCONFIGBOAFRAMECLOSEBUTTON,
  wxID_VPCONFIGBOAFRAMECONFIGBOOK, wxID_VPCONFIGBOAFRAMECOUSINSLABEL,
- wxID_VPCONFIGBOAFRAMECOUSINSTEXT, wxID_VPCONFIGBOAFRAMEEVILTWINSLABEL,
+ wxID_VPCONFIGBOAFRAMECOUSINSTEXT,
+ wxID_VPCONFIGBOAFRAMEDUPLICATEPOLICYCONTROL,
+ wxID_VPCONFIGBOAFRAMEDUPLICATEPOLICYLABEL,
+ wxID_VPCONFIGBOAFRAMEEVILTWINSLABEL,
  wxID_VPCONFIGBOAFRAMEEVILTWINSSPACERPANEL,
  wxID_VPCONFIGBOAFRAMEEVILTWINSTEXT, wxID_VPCONFIGBOAFRAMEEXCELFILENAMELABEL,
  wxID_VPCONFIGBOAFRAMEEXCELFILENAMETEXT, wxID_VPCONFIGBOAFRAMEFILESPANEL,
@@ -101,12 +108,21 @@ def create(parent):
  wxID_VPCONFIGBOAFRAMEFIRSNPMINLABEL, wxID_VPCONFIGBOAFRAMEFIRSNPMINSPIN,
  wxID_VPCONFIGBOAFRAMEFIRTABLESCOMBO, wxID_VPCONFIGBOAFRAMEFIRTABLESLABEL,
  wxID_VPCONFIGBOAFRAMEFREEZECOLUMNLABEL,
- wxID_VPCONFIGBOAFRAMEFREEZECOLUMNTEXT, wxID_VPCONFIGBOAFRAMEHIRCUTOFFLABEL,
- wxID_VPCONFIGBOAFRAMEHIRCUTOFFSPIN, wxID_VPCONFIGBOAFRAMEHIRSNPMINLABEL,
- wxID_VPCONFIGBOAFRAMEHIRSNPMINSPIN, wxID_VPCONFIGBOAFRAMELINEARCHROMCOMBO,
- wxID_VPCONFIGBOAFRAMELINEARCHROMLABEL, wxID_VPCONFIGBOAFRAMELINUXFONTLABEL,
- wxID_VPCONFIGBOAFRAMELINUXFONTTEXT, wxID_VPCONFIGBOAFRAMELOADBUTTON,
- wxID_VPCONFIGBOAFRAMEMAPPATHLABEL, wxID_VPCONFIGBOAFRAMEMAPPATHTEXT,
+ wxID_VPCONFIGBOAFRAMEFREEZECOLUMNTEXT,
+ wxID_VPCONFIGBOAFRAMEGENETICSPRESETCONTROL,
+ wxID_VPCONFIGBOAFRAMEGENETICSPRESETLABEL,
+ wxID_VPCONFIGBOAFRAMEHIRCUTOFFLABEL, wxID_VPCONFIGBOAFRAMEHIRCUTOFFSPIN,
+ wxID_VPCONFIGBOAFRAMEHIRSNPMINLABEL, wxID_VPCONFIGBOAFRAMEHIRSNPMINSPIN,
+ wxID_VPCONFIGBOAFRAMEINPUTBUILDCONTROL, wxID_VPCONFIGBOAFRAMEINPUTBUILDLABEL,
+ wxID_VPCONFIGBOAFRAMEKITFILESCONTROL, wxID_VPCONFIGBOAFRAMEKITFILESLABEL,
+ wxID_VPCONFIGBOAFRAMELINEARCHROMCOMBO, wxID_VPCONFIGBOAFRAMELINEARCHROMLABEL,
+ wxID_VPCONFIGBOAFRAMELINUXFONTLABEL, wxID_VPCONFIGBOAFRAMELINUXFONTTEXT,
+ wxID_VPCONFIGBOAFRAMELOADBUTTON, wxID_VPCONFIGBOAFRAMEMAPBUILDCONTROL,
+ wxID_VPCONFIGBOAFRAMEMAPBUILDLABEL, wxID_VPCONFIGBOAFRAMEMAPPATHLABEL,
+ wxID_VPCONFIGBOAFRAMEMAPPATHTEXT,
+ wxID_VPCONFIGBOAFRAMEMAXDISPLAYGAPBPCONTROL,
+ wxID_VPCONFIGBOAFRAMEMAXDISPLAYGAPBPLABEL,
+ wxID_VPCONFIGBOAFRAMEMAXWORKERSCONTROL, wxID_VPCONFIGBOAFRAMEMAXWORKERSLABEL,
  wxID_VPCONFIGBOAFRAMEMERGEFILESCOMBO, wxID_VPCONFIGBOAFRAMEMERGEFILESLABEL,
  wxID_VPCONFIGBOAFRAMEMMDISTLABEL, wxID_VPCONFIGBOAFRAMEMMDISTSPIN,
  wxID_VPCONFIGBOAFRAMENOCALLLABEL, wxID_VPCONFIGBOAFRAMENOCALLTEXT,
@@ -119,59 +135,37 @@ def create(parent):
  wxID_VPCONFIGBOAFRAMEPROGRAMOUTPUTTEXT,
  wxID_VPCONFIGBOAFRAMEREPAIRFILESCOMBO, wxID_VPCONFIGBOAFRAMEREPAIRFILESLABEL,
  wxID_VPCONFIGBOAFRAMERESETBUTTON, wxID_VPCONFIGBOAFRAMERESOLUTIONLABEL,
- wxID_VPCONFIGBOAFRAMERESOLUTIONSPIN, wxID_VPCONFIGBOAFRAMERUNBUTTON,
- wxID_VPCONFIGBOAFRAMESAVEBUTTON, wxID_VPCONFIGBOAFRAMESCALEFACTORLABEL,
- wxID_VPCONFIGBOAFRAMESCALEFACTORTEXT, wxID_VPCONFIGBOAFRAMESCALEONCOMBO,
- wxID_VPCONFIGBOAFRAMESCALEONLABEL,
- wxID_VPCONFIGBOAFRAMESHOWNOMATCHESCOMBO,
- wxID_VPCONFIGBOAFRAMESHOWNOMATCHESLABEL,
+ wxID_VPCONFIGBOAFRAMERESOLUTIONSPIN, wxID_VPCONFIGBOAFRAMERPMINSNPSCONTROL,
+ wxID_VPCONFIGBOAFRAMERPMINSNPSLABEL, wxID_VPCONFIGBOAFRAMERUNBUTTON,
+ wxID_VPCONFIGBOAFRAMESAVEASBUTTON, wxID_VPCONFIGBOAFRAMESAVEBUTTON,
  wxID_VPCONFIGBOAFRAMESAVESEGFILESCOMBO,
  wxID_VPCONFIGBOAFRAMESAVESEGFILESLABEL,
- wxID_VPCONFIGBOAFRAMESIBLINGSLABEL,
+ wxID_VPCONFIGBOAFRAMESCALEFACTORLABEL, wxID_VPCONFIGBOAFRAMESCALEFACTORTEXT,
+ wxID_VPCONFIGBOAFRAMESCALEONCOMBO, wxID_VPCONFIGBOAFRAMESCALEONLABEL,
+ wxID_VPCONFIGBOAFRAMESHOWNOMATCHESCOMBO,
+ wxID_VPCONFIGBOAFRAMESHOWNOMATCHESLABEL, wxID_VPCONFIGBOAFRAMESIBLINGSLABEL,
  wxID_VPCONFIGBOAFRAMESIBLINGSTEXT, wxID_VPCONFIGBOAFRAMESTATICLINE1,
  wxID_VPCONFIGBOAFRAMESTATUSBAR, wxID_VPCONFIGBOAFRAMETITLETEXT,
+ wxID_VPCONFIGBOAFRAMETRACKWIDTHPTCONTROL,
+ wxID_VPCONFIGBOAFRAMETRACKWIDTHPTLABEL,
+ wxID_VPCONFIGBOAFRAMEVCFSAMPLESCONTROL, wxID_VPCONFIGBOAFRAMEVCFSAMPLESLABEL,
+ wxID_VPCONFIGBOAFRAMEWORKBOOKBACKENDCONTROL,
+ wxID_VPCONFIGBOAFRAMEWORKBOOKBACKENDLABEL,
  wxID_VPCONFIGBOAFRAMEWORKINGDIRECTORYLABEL,
  wxID_VPCONFIGBOAFRAMEWORKINGDIRTEXT, wxID_VPCONFIGBOAFRAMEXFIRCUTOFFLABEL,
  wxID_VPCONFIGBOAFRAMEXFIRCUTOFFSPIN, wxID_VPCONFIGBOAFRAMEXHIRCUTOFFLABEL,
  wxID_VPCONFIGBOAFRAMEXHIRCUTOFFSPIN,
-] = [wx.NewIdRef() for _init_ctrls in range(87)]
+] = [wx.NewIdRef() for _init_ctrls in range(114)]
 
 
 [wxID_VPCONFIGBOAFRAMEEXITITEM, wxID_VPCONFIGBOAFRAMELOADITEM,
- wxID_VPCONFIGBOAFRAMESAVEITEM, wxID_VPCONFIGBOAFRAMESAVEASITEM,
+ wxID_VPCONFIGBOAFRAMESAVEASITEM, wxID_VPCONFIGBOAFRAMESAVEITEM,
 ] = [wx.NewIdRef() for _init_coll_fileMenu_Items in range(4)]
 
 [wxID_VPCONFIGBOAFRAMEABOUTITEM, wxID_VPCONFIGBOAFRAMEDOCUMENTATIONITEM,
 ] = [wx.NewIdRef() for _init_coll_helpMenu_Items in range(2)]
 
 class VPConfigBoaFrame(wx.Frame):
-    def _apply_window_icon(self):
-        if getattr(sys, 'frozen', False):
-                  base_dir = os.path.dirname(sys.executable)
-                  icon_candidates = [
-                        os.path.join(base_dir, 'assets', 'VP_Config_GUI.ico'),
-                        os.path.join(base_dir, 'VP_Config_GUI.ico'),
-                        os.path.join(os.path.dirname(base_dir), 'assets', 'VP_Config_GUI.ico'),
-                        os.path.join(os.path.dirname(base_dir), 'VP_Config_GUI.ico'),
-                  ]
-        else:
-                  base_dir = os.path.dirname(__file__)
-                  icon_candidates = [
-                        os.path.join(base_dir, 'assets', 'VP_Config_GUI.ico'),
-                        os.path.join(base_dir, 'VP_Config_GUI.ico'),
-                        os.path.join(os.getcwd(), 'assets', 'VP_Config_GUI.ico'),
-                        os.path.join(os.getcwd(), 'VP_Config_GUI.ico'),
-                  ]
-
-        for icon_path in icon_candidates:
-                if not os.path.exists(icon_path):
-                    continue
-
-                icon = wx.Icon(icon_path, wx.BITMAP_TYPE_ICO)
-                if icon.IsOk():
-                    self.SetIcon(icon)
-                    break
-
     def _init_coll_numericGridSizer_Items(self, parent):
         # generated method, don't edit
 
@@ -205,6 +199,45 @@ class VPConfigBoaFrame(wx.Frame):
         parent.Add(self.scaleFactorLabel, 0, border=5,
               flag=int(wx.ALIGN_CENTER_VERTICAL) | int(wx.ALL))
         parent.Add(self.scaleFactorText, 0, border=5, flag=wx.ALL)
+        parent.Add(self.workbookBackendLabel, 0, border=5,
+              flag=int(wx.ALL) | int(wx.ALIGN_CENTER_VERTICAL))
+        parent.Add(self.workbookBackendControl, 0, border=5, flag=wx.ALL)
+        parent.Add(self.maxWorkersLabel, 0, border=5,
+              flag=int(wx.ALL) | int(wx.ALIGN_CENTER_VERTICAL))
+        parent.Add(self.maxWorkersControl, 0, border=5, flag=wx.ALL)
+        parent.Add(self.trackWidthPtLabel, 0, border=5,
+              flag=int(wx.ALL) | int(wx.ALIGN_CENTER_VERTICAL))
+        parent.Add(self.trackWidthPtControl, 0, border=5, flag=wx.ALL)
+        parent.Add(self.geneticsPresetLabel, 0, border=5,
+              flag=int(wx.ALL) | int(wx.ALIGN_CENTER_VERTICAL))
+        parent.Add(self.geneticsPresetControl, 0, border=5, flag=wx.ALL)
+        parent.Add(self.kitFilesLabel, 0, border=5,
+              flag=int(wx.ALL) | int(wx.ALIGN_CENTER_VERTICAL))
+        parent.Add(self.kitFilesControl, 0, border=5, flag=int(wx.ALL) | int(wx.EXPAND))
+        parent.Add(self.vcfSamplesLabel, 0, border=5,
+              flag=int(wx.ALL) | int(wx.ALIGN_CENTER_VERTICAL))
+        parent.Add(self.vcfSamplesControl, 0, border=5, flag=int(wx.ALL) | int(wx.EXPAND))
+        parent.Add(self.inputBuildLabel, 0, border=5,
+              flag=int(wx.ALL) | int(wx.ALIGN_CENTER_VERTICAL))
+        parent.Add(self.inputBuildControl, 0, border=5, flag=wx.ALL)
+        parent.Add(self.mapBuildLabel, 0, border=5,
+              flag=int(wx.ALL) | int(wx.ALIGN_CENTER_VERTICAL))
+        parent.Add(self.mapBuildControl, 0, border=5, flag=wx.ALL)
+        parent.Add(self.buildMarkersLabel, 0, border=5,
+              flag=int(wx.ALL) | int(wx.ALIGN_CENTER_VERTICAL))
+        parent.Add(self.buildMarkersControl, 0, border=5, flag=int(wx.ALL) | int(wx.EXPAND))
+        parent.Add(self.rpMinSnpsLabel, 0, border=5,
+              flag=int(wx.ALL) | int(wx.ALIGN_CENTER_VERTICAL))
+        parent.Add(self.rpMinSnpsControl, 0, border=5, flag=wx.ALL)
+        parent.Add(self.duplicatePolicyLabel, 0, border=5,
+              flag=int(wx.ALL) | int(wx.ALIGN_CENTER_VERTICAL))
+        parent.Add(self.duplicatePolicyControl, 0, border=5, flag=wx.ALL)
+        parent.Add(self.appendPolicyLabel, 0, border=5,
+              flag=int(wx.ALL) | int(wx.ALIGN_CENTER_VERTICAL))
+        parent.Add(self.appendPolicyControl, 0, border=5, flag=wx.ALL)
+        parent.Add(self.maxDisplayGapBpLabel, 0, border=5,
+              flag=int(wx.ALL) | int(wx.ALIGN_CENTER_VERTICAL))
+        parent.Add(self.maxDisplayGapBpControl, 0, border=5, flag=wx.ALL)
 
     def _init_coll_boolGridSizer_Items(self, parent):
         # generated method, don't edit
@@ -307,7 +340,8 @@ class VPConfigBoaFrame(wx.Frame):
         parent.Append(helpString='Save configuration file',
               id=wxID_VPCONFIGBOAFRAMESAVEITEM, item='&Save Config\tCtrl+S')
         parent.Append(helpString='Save configuration to a different file',
-              id=wxID_VPCONFIGBOAFRAMESAVEASITEM, item='Save Config &As...\tCtrl+Shift+S')
+              id=wxID_VPCONFIGBOAFRAMESAVEASITEM,
+              item='Save Config &As...\tCtrl+Shift+S')
         parent.AppendSeparator()
         parent.Append(helpString='Exit application',
               id=wxID_VPCONFIGBOAFRAMEEXITITEM, item='E&xit')
@@ -339,6 +373,33 @@ class VPConfigBoaFrame(wx.Frame):
         parent.SetStatusWidths([-1])
 
         parent.SetStatusWidths([-1])
+
+    def _apply_window_icon(self):
+        if getattr(sys, 'frozen', False):
+            base_dir = os.path.dirname(sys.executable)
+            icon_candidates = [
+                  os.path.join(base_dir, 'assets', 'VP_Config_GUI.ico'),
+                  os.path.join(base_dir, 'VP_Config_GUI.ico'),
+                  os.path.join(os.path.dirname(base_dir), 'assets', 'VP_Config_GUI.ico'),
+                  os.path.join(os.path.dirname(base_dir), 'VP_Config_GUI.ico'),
+            ]
+        else:
+            base_dir = os.path.dirname(__file__)
+            icon_candidates = [
+                  os.path.join(base_dir, 'assets', 'VP_Config_GUI.ico'),
+                  os.path.join(base_dir, 'VP_Config_GUI.ico'),
+                  os.path.join(os.getcwd(), 'assets', 'VP_Config_GUI.ico'),
+                  os.path.join(os.getcwd(), 'VP_Config_GUI.ico'),
+            ]
+
+        for icon_path in icon_candidates:
+            if not os.path.exists(icon_path):
+                continue
+
+            icon = wx.Icon(icon_path, wx.BITMAP_TYPE_ICO)
+            if icon.IsOk():
+                self.SetIcon(icon)
+                break
 
     def _init_utils(self):
         # generated method, don't edit
@@ -415,8 +476,7 @@ class VPConfigBoaFrame(wx.Frame):
 
         self.boolGridSizer = wx.FlexGridSizer(cols=2, hgap=8, rows=14, vgap=0)
 
-        self.numericGridSizer = wx.FlexGridSizer(cols=2, hgap=8, rows=0,
-              vgap=0)
+        self.numericGridSizer = wx.FlexGridSizer(cols=2, hgap=8, rows=0, vgap=0)
         self.numericGridSizer.AddGrowableCol(1)
 
         self.excelFileSizer = wx.BoxSizer(orient=wx.HORIZONTAL)
@@ -683,19 +743,17 @@ class VPConfigBoaFrame(wx.Frame):
               21), style=wx.CB_READONLY, value='True')
 
         self.saveSegFilesLabel = wx.StaticText(label='SAVE_SEG_FILES',
-              name='saveSegFilesLabel', parent=self.boolPanel,
-              pos=wx.Point(13, 325), size=wx.Size(183, 17), style=0)
+              name='saveSegFilesLabel', parent=self.boolPanel, pos=wx.Point(13,
+              294), size=wx.Size(183, 17), style=0)
 
         self.saveSegFilesCombo = wx.ComboBox(choices=['True', 'False'],
               id=wxID_VPCONFIGBOAFRAMESAVESEGFILESCOMBO,
-              name='saveSegFilesCombo', parent=self.boolPanel,
-              pos=wx.Point(214, 323), size=wx.Size(100, 21),
-              style=wx.CB_READONLY, value='True')
+              name='saveSegFilesCombo', parent=self.boolPanel, pos=wx.Point(214,
+              292), size=wx.Size(100, 21), style=wx.CB_READONLY, value='True')
 
         self.numericPanel = wx.ScrolledWindow(id=wxID_VPCONFIGBOAFRAMENUMERICPANEL,
               name='numericPanel', parent=self.configBook, pos=wx.Point(0, 0),
               size=wx.Size(731, 517), style=wx.TAB_TRAVERSAL | wx.VSCROLL)
-        self.numericPanel.SetScrollRate(0, 16)
 
         self.resolutionLabel = wx.StaticText(label='RESOLUTION',
               name='resolutionLabel', parent=self.numericPanel, pos=wx.Point(13,
@@ -703,7 +761,7 @@ class VPConfigBoaFrame(wx.Frame):
 
         self.resolutionSpin = wx.SpinCtrl(id=wxID_VPCONFIGBOAFRAMERESOLUTIONSPIN,
               initial=5, max=1000, min=1, name='resolutionSpin',
-              parent=self.numericPanel, pos=wx.Point(130, 13), size=wx.Size(100,
+              parent=self.numericPanel, pos=wx.Point(146, 13), size=wx.Size(100,
               21), style=wx.SP_ARROW_KEYS)
 
         self.arpToleranceLabel = wx.StaticText(label='RP tolerance (kb)',
@@ -712,7 +770,7 @@ class VPConfigBoaFrame(wx.Frame):
 
         self.arpToleranceSpin = wx.SpinCtrl(id=wxID_VPCONFIGBOAFRAMEARPTOLERANCESPIN,
               initial=250, max=1000, min=0, name='arpToleranceSpin',
-              parent=self.numericPanel, pos=wx.Point(130, 44), size=wx.Size(100,
+              parent=self.numericPanel, pos=wx.Point(146, 44), size=wx.Size(100,
               21), style=wx.SP_ARROW_KEYS)
 
         self.hirCutoffLabel = wx.StaticText(label='HIR_CUTOFF',
@@ -721,7 +779,7 @@ class VPConfigBoaFrame(wx.Frame):
 
         self.hirCutoffSpin = wx.SpinCtrl(id=wxID_VPCONFIGBOAFRAMEHIRCUTOFFSPIN,
               initial=7, max=100000, min=0, name='hirCutoffSpin',
-              parent=self.numericPanel, pos=wx.Point(130, 75), size=wx.Size(100,
+              parent=self.numericPanel, pos=wx.Point(146, 75), size=wx.Size(100,
               21), style=wx.SP_ARROW_KEYS)
 
         self.firCutoffLabel = wx.StaticText(label='FIR_CUTOFF',
@@ -730,7 +788,7 @@ class VPConfigBoaFrame(wx.Frame):
 
         self.firCutoffSpin = wx.SpinCtrl(id=wxID_VPCONFIGBOAFRAMEFIRCUTOFFSPIN,
               initial=1, max=100000, min=0, name='firCutoffSpin',
-              parent=self.numericPanel, pos=wx.Point(130, 106),
+              parent=self.numericPanel, pos=wx.Point(146, 106),
               size=wx.Size(100, 21), style=wx.SP_ARROW_KEYS)
 
         self.xHirCutoffLabel = wx.StaticText(label='X_HIR_CUTOFF',
@@ -739,7 +797,7 @@ class VPConfigBoaFrame(wx.Frame):
 
         self.xHirCutoffSpin = wx.SpinCtrl(id=wxID_VPCONFIGBOAFRAMEXHIRCUTOFFSPIN,
               initial=15, max=100000, min=0, name='xHirCutoffSpin',
-              parent=self.numericPanel, pos=wx.Point(130, 137),
+              parent=self.numericPanel, pos=wx.Point(146, 137),
               size=wx.Size(100, 21), style=wx.SP_ARROW_KEYS)
 
         self.xFirCutoffLabel = wx.StaticText(label='X_FIR_CUTOFF',
@@ -748,7 +806,7 @@ class VPConfigBoaFrame(wx.Frame):
 
         self.xFirCutoffSpin = wx.SpinCtrl(id=wxID_VPCONFIGBOAFRAMEXFIRCUTOFFSPIN,
               initial=15, max=100000, min=0, name='xFirCutoffSpin',
-              parent=self.numericPanel, pos=wx.Point(130, 168),
+              parent=self.numericPanel, pos=wx.Point(146, 168),
               size=wx.Size(100, 21), style=wx.SP_ARROW_KEYS)
 
         self.hirSnpMinLabel = wx.StaticText(label='HIR_SNP_MIN',
@@ -757,7 +815,7 @@ class VPConfigBoaFrame(wx.Frame):
 
         self.hirSnpMinSpin = wx.SpinCtrl(id=wxID_VPCONFIGBOAFRAMEHIRSNPMINSPIN,
               initial=200, max=1000000, min=0, name='hirSnpMinSpin',
-              parent=self.numericPanel, pos=wx.Point(130, 199),
+              parent=self.numericPanel, pos=wx.Point(146, 199),
               size=wx.Size(100, 21), style=wx.SP_ARROW_KEYS)
 
         self.firSnpMinLabel = wx.StaticText(label='FIR_SNP_MIN',
@@ -766,7 +824,7 @@ class VPConfigBoaFrame(wx.Frame):
 
         self.firSnpMinSpin = wx.SpinCtrl(id=wxID_VPCONFIGBOAFRAMEFIRSNPMINSPIN,
               initial=75, max=1000000, min=0, name='firSnpMinSpin',
-              parent=self.numericPanel, pos=wx.Point(130, 230),
+              parent=self.numericPanel, pos=wx.Point(146, 230),
               size=wx.Size(100, 21), style=wx.SP_ARROW_KEYS)
 
         self.mmDistLabel = wx.StaticText(label='MM_DIST', name='mmDistLabel',
@@ -775,7 +833,7 @@ class VPConfigBoaFrame(wx.Frame):
 
         self.mmDistSpin = wx.SpinCtrl(id=wxID_VPCONFIGBOAFRAMEMMDISTSPIN,
               initial=1000, max=1000000, min=0, name='mmDistSpin',
-              parent=self.numericPanel, pos=wx.Point(130, 261),
+              parent=self.numericPanel, pos=wx.Point(146, 261),
               size=wx.Size(100, 21), style=wx.SP_ARROW_KEYS)
 
         self.scaleFactorLabel = wx.StaticText(label='SCALE_FACTOR',
@@ -784,7 +842,7 @@ class VPConfigBoaFrame(wx.Frame):
 
         self.scaleFactorText = wx.TextCtrl(id=wxID_VPCONFIGBOAFRAMESCALEFACTORTEXT,
               name='scaleFactorText', parent=self.numericPanel,
-              pos=wx.Point(130, 292), size=wx.Size(100, 21), style=0,
+              pos=wx.Point(146, 292), size=wx.Size(100, 21), style=0,
               value='0.1355')
 
         self.excelFileNameLabel = wx.StaticText(label='EXCEL_FILE_NAME',
@@ -817,27 +875,173 @@ class VPConfigBoaFrame(wx.Frame):
 
         self.freezeColumnLabel = wx.StaticText(label='FREEZE_COLUMN',
               name='freezeColumnLabel', parent=self.boolPanel, pos=wx.Point(13,
-              356), size=wx.Size(183, 17), style=0)
+              325), size=wx.Size(183, 17), style=0)
 
         self.freezeColumnText = wx.TextCtrl(id=wxID_VPCONFIGBOAFRAMEFREEZECOLUMNTEXT,
               name='freezeColumnText', parent=self.boolPanel, pos=wx.Point(214,
-              354), size=wx.Size(120, 21), style=0, value='A')
+              323), size=wx.Size(120, 21), style=0, value='A')
 
         self.noCallLabel = wx.StaticText(label='NO_CALL', name='noCallLabel',
-              parent=self.boolPanel, pos=wx.Point(13, 387), size=wx.Size(183,
+              parent=self.boolPanel, pos=wx.Point(13, 356), size=wx.Size(183,
               17), style=0)
 
         self.noCallText = wx.TextCtrl(id=wxID_VPCONFIGBOAFRAMENOCALLTEXT,
-              name='noCallText', parent=self.boolPanel, pos=wx.Point(214, 385),
+              name='noCallText', parent=self.boolPanel, pos=wx.Point(214, 354),
               size=wx.Size(120, 21), style=0, value='X')
 
         self.linuxFontLabel = wx.StaticText(label='LINUX_FONT_STRING',
               name='linuxFontLabel', parent=self.boolPanel, pos=wx.Point(13,
-              418), size=wx.Size(183, 17), style=0)
+              387), size=wx.Size(183, 17), style=0)
 
         self.linuxFontText = wx.TextCtrl(id=wxID_VPCONFIGBOAFRAMELINUXFONTTEXT,
               name='linuxFontText', parent=self.boolPanel, pos=wx.Point(214,
-              416), size=wx.Size(500, 21), style=0, value='')
+              385), size=wx.Size(500, 21), style=0, value='')
+
+        self.workbookBackendLabel = wx.StaticText(id=wxID_VPCONFIGBOAFRAMEWORKBOOKBACKENDLABEL,
+              label='Workbook backend', name='workbookBackendLabel',
+              parent=self.numericPanel, pos=wx.Point(0, 0), size=wx.Size(103,
+              16), style=0)
+        self.workbookBackendLabel.SetToolTip('WORKBOOK_BACKEND\nOffline creation and updates require no Excel. Select com only to use installed Microsoft Excel for measurement and updates.')
+
+        self.workbookBackendControl = wx.ComboBox(choices=['offline', 'com'],
+              id=wxID_VPCONFIGBOAFRAMEWORKBOOKBACKENDCONTROL,
+              name='workbookBackendControl', parent=self.numericPanel,
+              pos=wx.Point(0, 0), size=wx.Size(100, 23), style=wx.CB_READONLY,
+              value='')
+
+        self.maxWorkersLabel = wx.StaticText(id=wxID_VPCONFIGBOAFRAMEMAXWORKERSLABEL,
+              label='Worker processes (automatic or count)',
+              name='maxWorkersLabel', parent=self.numericPanel, pos=wx.Point(0,
+              0), size=wx.Size(205, 16), style=0)
+        self.maxWorkersLabel.SetToolTip('MAX_WORKERS\nAutomatic uses available hardware threads minus two, with at least one process. Enter a positive count to override. Saved as None for automatic; task count and Windows platform limits still apply.')
+
+        self.maxWorkersControl = wx.TextCtrl(id=wxID_VPCONFIGBOAFRAMEMAXWORKERSCONTROL,
+              name='maxWorkersControl', parent=self.numericPanel,
+              pos=wx.Point(0, 0), size=wx.Size(100, 23), style=0, value='')
+
+        self.trackWidthPtLabel = wx.StaticText(id=wxID_VPCONFIGBOAFRAMETRACKWIDTHPTLABEL,
+              label='Base track width (points)', name='trackWidthPtLabel',
+              parent=self.numericPanel, pos=wx.Point(0, 0), size=wx.Size(130,
+              16), style=0)
+        self.trackWidthPtLabel.SetToolTip('TRACK_WIDTH_PT\nBase chromosome track width at resolution 1. Multiplied by RESOLUTION. Example: 750.0')
+
+        self.trackWidthPtControl = wx.TextCtrl(id=wxID_VPCONFIGBOAFRAMETRACKWIDTHPTCONTROL,
+              name='trackWidthPtControl', parent=self.numericPanel,
+              pos=wx.Point(0, 0), size=wx.Size(100, 23), style=0, value='')
+
+        self.geneticsPresetLabel = wx.StaticText(id=wxID_VPCONFIGBOAFRAMEGENETICSPRESETLABEL,
+              label='Genetics preset', name='geneticsPresetLabel',
+              parent=self.numericPanel, pos=wx.Point(0, 0), size=wx.Size(80,
+              16), style=0)
+        self.geneticsPresetLabel.SetToolTip('GENETICS_PRESET\nlegacy uses the original classifier, repair and scanner. improved enables the conservative fork algorithms.')
+
+        self.geneticsPresetControl = wx.ComboBox(choices=['legacy', 'improved'],
+              id=wxID_VPCONFIGBOAFRAMEGENETICSPRESETCONTROL,
+              name='geneticsPresetControl', parent=self.numericPanel,
+              pos=wx.Point(0, 0), size=wx.Size(100, 23), style=wx.CB_READONLY,
+              value='')
+
+        self.kitFilesLabel = wx.StaticText(id=wxID_VPCONFIGBOAFRAMEKITFILESLABEL,
+              label='Kit file overrides', name='kitFilesLabel',
+              parent=self.numericPanel, pos=wx.Point(0, 0), size=wx.Size(84,
+              16), style=0)
+        self.kitFilesLabel.SetToolTip("KIT_FILES\nOptional Python dictionary of kit ID to filename or full path. IDs must also be in a comparison list. Example: {'Moe': 'vendor_export.txt'}. Leave {} for automatic lookup.")
+
+        self.kitFilesControl = wx.TextCtrl(id=wxID_VPCONFIGBOAFRAMEKITFILESCONTROL,
+              name='kitFilesControl', parent=self.numericPanel, pos=wx.Point(0,
+              0), size=wx.Size(280, 75), style=wx.TE_MULTILINE, value='')
+
+        self.vcfSamplesLabel = wx.StaticText(id=wxID_VPCONFIGBOAFRAMEVCFSAMPLESLABEL,
+              label='VCF sample names', name='vcfSamplesLabel',
+              parent=self.numericPanel, pos=wx.Point(0, 0), size=wx.Size(100,
+              16), style=0)
+        self.vcfSamplesLabel.SetToolTip("VCF_SAMPLES\nOptional Python dictionary selecting the sample in multi-sample VCF files. Example: {'Moe': 'sample_1'}. Leave {} for single-sample files.")
+
+        self.vcfSamplesControl = wx.TextCtrl(id=wxID_VPCONFIGBOAFRAMEVCFSAMPLESCONTROL,
+              name='vcfSamplesControl', parent=self.numericPanel,
+              pos=wx.Point(0, 0), size=wx.Size(280, 75), style=wx.TE_MULTILINE,
+              value='')
+
+        self.inputBuildLabel = wx.StaticText(id=wxID_VPCONFIGBOAFRAMEINPUTBUILDLABEL,
+              label='Input genome build', name='inputBuildLabel',
+              parent=self.numericPanel, pos=wx.Point(0, 0), size=wx.Size(105,
+              16), style=0)
+        self.inputBuildLabel.SetToolTip('INPUT_BUILD\nUse input metadata by default. Select GRCh37 only after independently verifying files without build metadata. No genome coordinate conversion is performed.')
+
+        self.inputBuildControl = wx.ComboBox(choices=['From input file metadata',
+              'GRCh37'], id=wxID_VPCONFIGBOAFRAMEINPUTBUILDCONTROL,
+              name='inputBuildControl', parent=self.numericPanel,
+              pos=wx.Point(0, 0), size=wx.Size(100, 23), style=wx.CB_READONLY,
+              value='')
+
+        self.mapBuildLabel = wx.StaticText(id=wxID_VPCONFIGBOAFRAMEMAPBUILDLABEL,
+              label='Map genome build', name='mapBuildLabel',
+              parent=self.numericPanel, pos=wx.Point(0, 0), size=wx.Size(101,
+              16), style=0)
+        self.mapBuildLabel.SetToolTip('MAP_BUILD\nOnly GRCh37 maps are supported. Verify a custom map independently before using it.')
+
+        self.mapBuildControl = wx.ComboBox(choices=['GRCh37'],
+              id=wxID_VPCONFIGBOAFRAMEMAPBUILDCONTROL, name='mapBuildControl',
+              parent=self.numericPanel, pos=wx.Point(0, 0), size=wx.Size(100,
+              23), style=wx.CB_READONLY, value='')
+
+        self.buildMarkersLabel = wx.StaticText(id=wxID_VPCONFIGBOAFRAMEBUILDMARKERSLABEL,
+              label='Verified build markers', name='buildMarkersLabel',
+              parent=self.numericPanel, pos=wx.Point(0, 0), size=wx.Size(115,
+              16), style=0)
+        self.buildMarkersLabel.SetToolTip("BUILD_MARKERS\nOptional Python dictionary of independently verified rsID to (GRCh37 chromosome, bp). Format example: {'rsExample': (1, 12345)}. The example is synthetic; use verified coordinates only.")
+
+        self.buildMarkersControl = wx.TextCtrl(id=wxID_VPCONFIGBOAFRAMEBUILDMARKERSCONTROL,
+              name='buildMarkersControl', parent=self.numericPanel,
+              pos=wx.Point(0, 0), size=wx.Size(280, 75), style=wx.TE_MULTILINE,
+              value='')
+
+        self.rpMinSnpsLabel = wx.StaticText(id=wxID_VPCONFIGBOAFRAMERPMINSNPSLABEL,
+              label='Diagnostic RP support (SNPs)', name='rpMinSnpsLabel',
+              parent=self.numericPanel, pos=wx.Point(0, 0), size=wx.Size(155,
+              16), style=0)
+        self.rpMinSnpsLabel.SetToolTip('RP_MIN_SNPS\nMinimum SNP support for diagnostic segment-edge candidates. This is separate from the automatic RP grouping tolerance. Example: 75')
+
+        self.rpMinSnpsControl = wx.SpinCtrl(id=wxID_VPCONFIGBOAFRAMERPMINSNPSCONTROL,
+              initial=75, max=1000000, min=0, name='rpMinSnpsControl',
+              parent=self.numericPanel, pos=wx.Point(-3, 0), size=wx.Size(100,
+              23), style=wx.SP_ARROW_KEYS)
+
+        self.duplicatePolicyLabel = wx.StaticText(id=wxID_VPCONFIGBOAFRAMEDUPLICATEPOLICYLABEL,
+              label='Conflicting duplicate loci', name='duplicatePolicyLabel',
+              parent=self.numericPanel, pos=wx.Point(0, 0), size=wx.Size(133,
+              16), style=0)
+        self.duplicatePolicyLabel.SetToolTip('DUPLICATE_POLICY\nreject stops on conflicting calls at a locus. unknown masks those conflicts as unknown and records them in the audit log.')
+
+        self.duplicatePolicyControl = wx.ComboBox(choices=['reject', 'unknown'],
+              id=wxID_VPCONFIGBOAFRAMEDUPLICATEPOLICYCONTROL,
+              name='duplicatePolicyControl', parent=self.numericPanel,
+              pos=wx.Point(0, 0), size=wx.Size(100, 23), style=wx.CB_READONLY,
+              value='')
+
+        self.appendPolicyLabel = wx.StaticText(id=wxID_VPCONFIGBOAFRAMEAPPENDPOLICYLABEL,
+              label='Changed cousin tracks', name='appendPolicyLabel',
+              parent=self.numericPanel, pos=wx.Point(0, 0), size=wx.Size(120,
+              16), style=0)
+        self.appendPolicyLabel.SetToolTip('APPEND_POLICY\nreject stops when an existing cousin track has changed. replace explicitly replaces changed tracks owned by the phaser.')
+
+        self.appendPolicyControl = wx.ComboBox(choices=['reject', 'replace'],
+              id=wxID_VPCONFIGBOAFRAMEAPPENDPOLICYCONTROL,
+              name='appendPolicyControl', parent=self.numericPanel,
+              pos=wx.Point(0, 0), size=wx.Size(100, 23), style=wx.CB_READONLY,
+              value='')
+
+        self.maxDisplayGapBpLabel = wx.StaticText(id=wxID_VPCONFIGBOAFRAMEMAXDISPLAYGAPBPLABEL,
+              label='Maximum display gap (bp)', name='maxDisplayGapBpLabel',
+              parent=self.numericPanel, pos=wx.Point(0, 0), size=wx.Size(143,
+              16), style=0)
+        self.maxDisplayGapBpLabel.SetToolTip('MAX_DISPLAY_GAP_BP\nLarger unobserved gaps remain grey in the evidence tracks. Example: 1000000 (one million bp).')
+
+        self.maxDisplayGapBpControl = wx.SpinCtrl(id=wxID_VPCONFIGBOAFRAMEMAXDISPLAYGAPBPCONTROL,
+              initial=1000000, max=2147483647, min=0,
+              name='maxDisplayGapBpControl', parent=self.numericPanel,
+              pos=wx.Point(-3, 0), size=wx.Size(100, 23),
+              style=wx.SP_ARROW_KEYS)
 
         self.staticLine1 = wx.StaticLine(id=wxID_VPCONFIGBOAFRAMESTATICLINE1,
               name='staticLine1', parent=self, pos=wx.Point(0, 561),
@@ -855,18 +1059,20 @@ class VPConfigBoaFrame(wx.Frame):
         self.saveButton.Bind(wx.EVT_BUTTON, self.OnSaveButton,
               id=wxID_VPCONFIGBOAFRAMESAVEBUTTON)
 
-        self.saveAsButton = wx.Button(self, label='Save As...')
+        self.saveAsButton = wx.Button(id=wxID_VPCONFIGBOAFRAMESAVEASBUTTON,
+              label='Save As...', name='saveAsButton', parent=self,
+              pos=wx.Point(244, 571), size=wx.Size(90, 23), style=0)
         self.saveAsButton.Bind(wx.EVT_BUTTON, self.OnSaveAsButton)
 
         self.resetButton = wx.Button(id=wxID_VPCONFIGBOAFRAMERESETBUTTON,
               label='Reload Defaults', name='resetButton', parent=self,
-              pos=wx.Point(244, 571), size=wx.Size(110, 23), style=0)
+              pos=wx.Point(342, 571), size=wx.Size(110, 23), style=0)
         self.resetButton.Bind(wx.EVT_BUTTON, self.OnResetButton,
               id=wxID_VPCONFIGBOAFRAMERESETBUTTON)
 
         self.actionsSpacerPanel = wx.Panel(id=wxID_VPCONFIGBOAFRAMEACTIONSSPACERPANEL,
-              name='actionsSpacerPanel', parent=self, pos=wx.Point(354, 571),
-              size=wx.Size(165, 23), style=wx.NO_BORDER)
+              name='actionsSpacerPanel', parent=self, pos=wx.Point(452, 571),
+              size=wx.Size(67, 23), style=wx.NO_BORDER)
 
         self.runButton = wx.Button(id=wxID_VPCONFIGBOAFRAMERUNBUTTON,
               label='Run', name='runButton', parent=self, pos=wx.Point(519,
@@ -899,7 +1105,7 @@ class VPConfigBoaFrame(wx.Frame):
         self.evilTwinsSpacerPanel.SetBackgroundColour(
               self.filesPanel.GetBackgroundColour())
         self.config_path = self._resolve_startup_config_path()
-        self._init_fork_algorithm_controls()
+        self._configure_fork_algorithm_controls()
         self.controls = self._build_controls_map()
         self.controls.update(self.fork_controls)
         self._loading_controls = False
@@ -911,32 +1117,32 @@ class VPConfigBoaFrame(wx.Frame):
         self.Centre(wx.BOTH)
         self.LoadConfig()
 
-    def _init_fork_algorithm_controls(self):
-        self.fork_controls = {}
+    def _configure_fork_algorithm_controls(self):
+        # Boa owns _init_* methods. Keep runtime logic outside that namespace.
+        self.numericPanel.SetScrollRate(0, 16)
+        self.fork_controls = {
+            'WORKBOOK_BACKEND': self.workbookBackendControl,
+            'MAX_WORKERS': self.maxWorkersControl,
+            'TRACK_WIDTH_PT': self.trackWidthPtControl,
+            'GENETICS_PRESET': self.geneticsPresetControl,
+            'KIT_FILES': self.kitFilesControl,
+            'VCF_SAMPLES': self.vcfSamplesControl,
+            'INPUT_BUILD': self.inputBuildControl,
+            'MAP_BUILD': self.mapBuildControl,
+            'BUILD_MARKERS': self.buildMarkersControl,
+            'RP_MIN_SNPS': self.rpMinSnpsControl,
+            'DUPLICATE_POLICY': self.duplicatePolicyControl,
+            'APPEND_POLICY': self.appendPolicyControl,
+            'MAX_DISPLAY_GAP_BP': self.maxDisplayGapBpControl,
+        }
         field_width = self.mmDistSpin.GetSize().width
-        for name in FORK_FIELDS:
+        for name, control in self.fork_controls.items():
             definition = FIELD_DEFINITIONS[name]
-            label = wx.StaticText(self.numericPanel, label=definition['label'])
-            label.SetToolTip(name + '\n' + definition['tooltip'])
-            kind = definition['type']
-            if kind == 'choice':
-                control = wx.ComboBox(self.numericPanel, choices=definition['choices'],
-                                      style=wx.CB_READONLY, name=name)
-            elif kind == 'int_spin':
-                control = wx.SpinCtrl(self.numericPanel, min=definition['min'], max=definition['max'],
-                                      initial=definition['default'], name=name)
-            else:
-                control = wx.TextCtrl(self.numericPanel, name=name,
-                                      style=wx.TE_MULTILINE if kind == 'mapping' else 0)
-                if kind == 'mapping':
-                    control.SetMinSize(wx.Size(280, 75))
-            if kind != 'mapping':
+            tooltip = name + '\n' + definition['tooltip']
+            control.SetToolTip(tooltip)
+            if definition['type'] != 'mapping':
                 control.SetInitialSize(wx.Size(field_width, -1))
-            control.SetToolTip(name + '\n' + definition['tooltip'])
             self._populate_control(name, control, definition['default'])
-            self.numericGridSizer.Add(label, 0, wx.ALL | wx.ALIGN_CENTER_VERTICAL, 5)
-            self.numericGridSizer.Add(control, 0, wx.ALL | (wx.EXPAND if kind == 'mapping' else 0), 5)
-            self.fork_controls[name] = control
         self.numericPanel.Layout()
         self.numericPanel.FitInside()
 
@@ -1007,32 +1213,32 @@ class VPConfigBoaFrame(wx.Frame):
         self.statusBar.SetStatusText(message, 0)
 
     def _default_value_for_field(self, var_name):
-            definition = FIELD_DEFINITIONS.get(var_name, {})
-            if 'default' in definition:
-                  return definition['default']
+        definition = FIELD_DEFINITIONS.get(var_name, {})
+        if 'default' in definition:
+            return definition['default']
 
-            field_type = definition.get('type')
-            if field_type in ('list_text', 'list_files'):
-                  return []
-            if field_type == 'boolean':
-                  return False
-            if field_type == 'int_spin':
-                  return int(definition.get('min', 0))
-            if field_type == 'float':
-                  return 0.0
-            return ''
+        field_type = definition.get('type')
+        if field_type in ('list_text', 'list_files'):
+            return []
+        if field_type == 'boolean':
+            return False
+        if field_type == 'int_spin':
+            return int(definition.get('min', 0))
+        if field_type == 'float':
+            return 0.0
+        return ''
 
     def _load_defaults_from_field_definitions(self):
-            self._loading_controls = True
-            try:
-                  for var_name, control in self.controls.items():
-                        value = self._default_value_for_field(var_name)
-                        self._populate_control(var_name, control, value)
-            finally:
-                  self._loading_controls = False
+        self._loading_controls = True
+        try:
+            for var_name, control in self.controls.items():
+                value = self._default_value_for_field(var_name)
+                self._populate_control(var_name, control, value)
+        finally:
+            self._loading_controls = False
 
-            self._is_dirty = True
-            self._set_status('Defaults loaded from FIELD_DEFINITIONS; save to apply')
+        self._is_dirty = True
+        self._set_status('Defaults loaded from FIELD_DEFINITIONS; save to apply')
 
     def _choose_directory(self, title, control):
         dialog = wx.DirDialog(self, title)
@@ -1043,7 +1249,7 @@ class VPConfigBoaFrame(wx.Frame):
             dialog.Destroy()
 
     def _split_comma_list(self, value):
-      return [item.strip() for item in value.split(',') if item.strip()]
+        return [item.strip() for item in value.split(',') if item.strip()]
 
     def _split_line_list(self, value):
         return [line.strip() for line in value.splitlines() if line.strip()]
@@ -1073,8 +1279,8 @@ class VPConfigBoaFrame(wx.Frame):
         if var_name in LIST_FIELDS:
             return self._split_comma_list(control.GetValue())
         if var_name in LINE_LIST_FIELDS:
-                  # Parse list entries as comma-separated only.
-                  return self._split_comma_list(control.GetValue())
+            # Parse list entries as comma-separated only.
+            return self._split_comma_list(control.GetValue())
         if var_name in BOOLEAN_FIELDS:
             return control.GetValue() == 'True'
         if var_name in INTEGER_FIELDS:
@@ -1096,7 +1302,7 @@ class VPConfigBoaFrame(wx.Frame):
         elif var_name in LIST_FIELDS:
             control.SetValue(', '.join(str(item) for item in value))
         elif var_name in LINE_LIST_FIELDS:
-                  control.SetValue(', '.join(str(item) for item in value))
+            control.SetValue(', '.join(str(item) for item in value))
         elif var_name in BOOLEAN_FIELDS:
             control.SetValue('True' if value else 'False')
         elif var_name in INTEGER_FIELDS:
@@ -1109,30 +1315,30 @@ class VPConfigBoaFrame(wx.Frame):
         return update_assignments(''.join(lines), values).splitlines(keepends=True)
 
     def _validate_comma_only_fields(self):
-            fields = [
-                  ('SIBLINGS', self.siblingsText),
-                  ('PHASED_FILES', self.phasedFilesText),
-                  ('EVIL_TWINS', self.evilTwinsText),
-                  ('COUSINS', self.cousinsText),
-                  ('CHROMOSOMES', self.chromosomesText),
-            ]
-            invalid = []
-            for var_name, control in fields:
-                  value = control.GetValue()
-                  if '\n' in value or '\r' in value:
-                        invalid.append(var_name)
+        fields = [
+              ('SIBLINGS', self.siblingsText),
+              ('PHASED_FILES', self.phasedFilesText),
+              ('EVIL_TWINS', self.evilTwinsText),
+              ('COUSINS', self.cousinsText),
+              ('CHROMOSOMES', self.chromosomesText),
+        ]
+        invalid = []
+        for var_name, control in fields:
+            value = control.GetValue()
+            if '\n' in value or '\r' in value:
+                invalid.append(var_name)
 
-            if not invalid:
-                  return True
+        if not invalid:
+            return True
 
-            message = (
-                  'These fields are comma-separated only (no new lines):\n\n'
-                  + '\n'.join(invalid)
-                  + '\n\nUse format like: name1, name2, name3\nNames are case-sensitive.'
-            )
-            wx.MessageBox(message, 'Invalid List Format', wx.OK | wx.ICON_WARNING)
-            self._set_status('Save blocked: newline characters found in comma-only fields')
-            return False
+        message = (
+              'These fields are comma-separated only (no new lines):\n\n'
+              + '\n'.join(invalid)
+              + '\n\nUse format like: name1, name2, name3\nNames are case-sensitive.'
+        )
+        wx.MessageBox(message, 'Invalid List Format', wx.OK | wx.ICON_WARNING)
+        self._set_status('Save blocked: newline characters found in comma-only fields')
+        return False
 
     def LoadConfig(self):
         try:
@@ -1279,7 +1485,7 @@ class VPConfigBoaFrame(wx.Frame):
             dialog.Destroy()
 
     def OnResetButton(self, event):
-            self._load_defaults_from_field_definitions()
+        self._load_defaults_from_field_definitions()
 
     def OnClearProgramOutputButton(self, event):
         self.programOutputText.SetValue('')
@@ -1463,7 +1669,7 @@ if __name__ == '__main__':
     if len(sys.argv) > 1:
         config_path = sys.argv[1]
         if os.path.exists(config_path):
-                frame.config_path = config_path
-                frame.LoadConfig()
+            frame.config_path = config_path
+            frame.LoadConfig()
     frame.Show(True)
     app.MainLoop()

@@ -337,8 +337,8 @@ def _legacy_load_individual_dna(ind, files_path, no_call_val, return_error=False
             # Normalize chromosome labels from multiple vendor formats.
             df['chromosome'] = df['chromosome'].str.strip().str.upper().str.replace('CHR', '', regex=False)
             df['chromosome'] = df['chromosome'].replace({'X': '23', 'XY': '23', 'MT': 'M'})
-            df = df[~df['chromosome'].isin(['Y', 'M'])]
-            df = df[df['chromosome'].str.isnumeric()]
+            df = df.loc[~df['chromosome'].isin(['Y', 'M'])]
+            df = df.loc[df['chromosome'].str.isnumeric()]
             df['chromosome'] = df['chromosome'].astype(int)
 
             # Keep only valid genomic positions.
@@ -348,7 +348,7 @@ def _legacy_load_individual_dna(ind, files_path, no_call_val, return_error=False
 
             # Filter for valid genetic letters or the designated no-call value
             valid_alleles = {"A", "T", "C", "G", no_call_val}
-            df = df[df["allele1"].isin(valid_alleles) & df["allele2"].isin(valid_alleles)]
+            df = df.loc[df["allele1"].isin(list(valid_alleles)) & df["allele2"].isin(list(valid_alleles))]
 
             if df.empty:
                 last_error = f"{filname}: no usable autosomal rows after normalization/filtering."
@@ -655,7 +655,7 @@ def get_dplot_optimized(q, dtot, dxtot, dstot, pair_name, chrom_true_size, resol
     sibling_pairs = {(f'{a}-{b}') for a, b in combinations(siblings, 2)}
     # Track segment changes as potential recombination points (RPs)
     if pair_name in sibling_pairs:
-        bar_changes = np.where(dplot['bar'].values[1:] != dplot['bar'].values[:-1])[0] + 1
+        bar_changes = np.where(dplot['bar'].to_numpy()[1:] != dplot['bar'].to_numpy()[:-1])[0] + 1
         for idx in bar_changes:
             rps.append(idx)
             rnames.append(pair_name)
@@ -668,7 +668,7 @@ def get_dplot_optimized(q, dtot, dxtot, dstot, pair_name, chrom_true_size, resol
         if map_positions is not None and map_cms is not None:
             map_positions = np.asarray(map_positions)
             map_cms = np.asarray(map_cms)
-            genetic_positions = np.interp(dplot['position'].values, map_positions, map_cms)
+            genetic_positions = np.interp(dplot['position'].to_numpy(), map_positions, map_cms)
             genetic_start = np.interp(0, map_positions, map_cms)
             genetic_end = np.interp(chr_len, map_positions, map_cms)
             fractions = ((genetic_positions-genetic_start)/(genetic_end-genetic_start)
@@ -745,7 +745,7 @@ def thread_chromosome(chrom, match_pairs, individuals, files_path, map_positions
         dx['pair'], ds['pair'] = pair_name, pair_name
         dxtot = pd.concat([dxtot, dx], ignore_index=True)
         dstot = pd.concat([dstot, ds], ignore_index=True)
-        dtot_parts.append(dm[['position', 'match']].rename(columns={'match': pair_name}))
+        dtot_parts.append(dm.loc[:, ['position', 'match']].rename(columns={'match': pair_name}))
 
     if not dtot_parts:
         return None
@@ -1006,7 +1006,7 @@ def export_segments(segments, working_directory, excel_file_name, run_parameters
     # DNA Painter expects Chr/Start/End required, cM/SNPs/Match optional. Only
     # HIR is exported: DNA Painter paints DNA shared with a match, and an FIR
     # region is a property of a sibling pair rather than a segment to paint.
-    painter = table[table["Type"] == "HIR"][["Chr", "Start", "End", "cM", "SNPs", "Pair"]].copy()
+    painter = table.loc[table["Type"] == "HIR", ["Chr", "Start", "End", "cM", "SNPs", "Pair"]].copy()
     painter.columns = ["Chr", "Start Position", "End Position", "cM", "SNPs", "Match"]
     painter_path = f"{base}_dnapainter.csv"
     painter.to_csv(painter_path, index=False)
