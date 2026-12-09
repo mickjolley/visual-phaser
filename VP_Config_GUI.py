@@ -1,4 +1,4 @@
-﻿#Boa:Frame:VPConfigBoaFrame
+#Boa:Frame:VPConfigBoaFrame
 # -*- coding: utf-8 -*-
 """Boa-managed configuration editor for V1.py."""
 
@@ -29,7 +29,7 @@ TOOLTIPS = {
     'EXCEL_FILE_NAME': 'Name of the output workbook without .xlsx.',
     'SHOW_NO_MATCHES': 'Set False to hide no-match rows.',
     'CHROM_TRUE_SIZE': 'True for true chromosome size; False for normalized size.',
-    'LINEAR_CHROMOSOME': 'True to view chromosomes linearly.',
+    'LINEAR_CHROMOSOME': 'Choose cM-linear (genetic distance) or BP-linear (physical distance).',
     'MERGE_FILES': 'True to merge DNA files before comparison.',
     'RESOLUTION': 'Display width multiplier only. RP positions and tolerance are independent of this value.',
     'AUTO_REC_PNTS': 'True to calculate recombination points automatically.',
@@ -623,10 +623,10 @@ class VPConfigBoaFrame(wx.Frame):
               name='linearChromLabel', parent=self.boolPanel, pos=wx.Point(13,
               77), size=wx.Size(142, 17), style=0)
 
-        self.linearChromCombo = wx.ComboBox(choices=['True', 'False'],
+        self.linearChromCombo = wx.ComboBox(choices=['cM-linear', 'BP-linear'],
               id=wxID_VPCONFIGBOAFRAMELINEARCHROMCOMBO, name='linearChromCombo',
               parent=self.boolPanel, pos=wx.Point(214, 75), size=wx.Size(100,
-              21), style=wx.CB_READONLY, value='True')
+              21), style=wx.CB_READONLY, value='cM-linear')
 
         self.mergeFilesLabel = wx.StaticText(label='MERGE_FILES',
               name='mergeFilesLabel', parent=self.boolPanel, pos=wx.Point(13,
@@ -1064,6 +1064,8 @@ class VPConfigBoaFrame(wx.Frame):
         return repr(str(value))
 
     def _collect_control_value(self, var_name, control):
+        if var_name == 'LINEAR_CHROMOSOME':
+            return control.GetValue() == 'cM-linear'
         if var_name in FORK_FIELDS:
             return parse_fork_value(var_name, control.GetValue())
         if var_name in KIT_LIST_FIELDS:
@@ -1082,7 +1084,9 @@ class VPConfigBoaFrame(wx.Frame):
         return control.GetValue()
 
     def _populate_control(self, var_name, control, value):
-        if var_name in FORK_FIELDS:
+        if var_name == 'LINEAR_CHROMOSOME':
+            control.SetValue('cM-linear' if value else 'BP-linear')
+        elif var_name in FORK_FIELDS:
             if FIELD_DEFINITIONS[var_name]['type'] == 'int_spin':
                 control.SetValue(parse_fork_value(var_name, str(value)))
             else:

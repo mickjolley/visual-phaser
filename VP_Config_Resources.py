@@ -110,8 +110,8 @@ FIELD_DEFINITIONS = {
     'LINEAR_CHROMOSOME': {
         'type': 'boolean',
         'label': 'LINEAR_CHROMOSOME',
-        'tooltip': 'Set to True if you want to see the linearized chromosomes.',
-        'default': False,
+        'tooltip': 'Choose cM-linear for genetic distance or BP-linear for physical distance.',
+        'default': True,
     },
     'MERGE_FILES': {
         'type': 'boolean',

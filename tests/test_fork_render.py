@@ -1,8 +1,36 @@
 import random
+import pytest
 
 from PIL import Image
 
 from visual_phaser.render import IntervalIndex, TrackIndex, tile, chromosome_image, scale_image
+from visual_phaser.packed import PackedRows
+
+
+@pytest.mark.parametrize('kind', ['state', 'band', 'gap'])
+@pytest.mark.parametrize('width', [75., .75])
+def test_cm_plateau_at_image_edge_never_reverses_rectangle(tmp_path, kind, width):
+    # The final map interval has no cM increase: positions 50..100 all map
+    # to x == image width, which is one beyond the last drawable pixel.
+    states = [[0, 100, 'yellow']]
+    segments = []
+    if kind == 'state':
+        states = [[0, 50, 'limegreen'], [50, 100, 'yellow']]
+    elif kind == 'band':
+        segments = [{'start': 60, 'end': 100, 'type': 'HIR', 'reported': True}]
+    else:
+        states = [[0, 60, 'yellow']]
+    track = {'states': PackedRows.intervals(states).compressed(), 'segments': segments}
+    path = tmp_path / 'plateau.png'
+    chromosome_image(track, [0, 100], [0., width], path, [0, 50, 100], [0., 1., 1.])
+    with Image.open(path) as image:
+        assert image.size == (round(width*96/72), 35)
+        if kind == 'state':
+            assert image.getpixel((image.width-1, 5)) == (255, 255, 0)
+        elif kind == 'band':
+            assert image.getpixel((image.width-1, 25)) == (0, 0, 255)
+        else:
+            assert image.getpixel((image.width-1, 25)) == (128, 128, 128)
 
 
 def test_continuous_pair_bands_and_scale_follow_unequal_column_geometry(tmp_path):

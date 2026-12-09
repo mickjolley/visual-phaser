@@ -8,8 +8,8 @@ WORKING_DIRECTORY: Folder where the .xlsx and .csv files will be stored.
 
 MAP_PATH: Path to folder containing min_map.txt.
 
-SUBJECTS: List of individuals to be analyzed from DNA_FILES_PATH. Enter ['*'] 
-to load all subjects. SUBJECT file names must contain '_raw_dna' after the 
+SUBJECTS: List of individuals to be analyzed from DNA_FILES_PATH. Enter ['*']
+to load all subjects. SUBJECT file names must contain '_raw_dna' after the
 name.
 
 CHROMOSOMES: Chromosome selected (1-22). More than one chromosome may be entered.
@@ -19,7 +19,7 @@ EXCEL_FILE_NAME: Name of the .xlsx file. Do not include the ".xlsx", This is
 added automatically.
 
 SHOW_NO_ROHS: Set to False if the display of individuals with no ROHs is not
-desired. This is the default value. 
+desired. This is the default value.
 
 CHROM_TRUE_SIZE: Set to True for true size. Set to False for normalized size.
 
@@ -33,7 +33,7 @@ to "True", RESOLUTION is automatically set to 1, unless it is set to 10.
 
 FREEZE_COLUMN: Set to "A" if freezing not desired. Default = "A".
 
-LINUX_FONT_STRING: Linux users only. Enter the path to your font. 
+LINUX_FONT_STRING: Linux users only. Enter the path to your font.
 
 ROH_CUTOFF: ROH cutoff (Mbs). Default = 5.
 
@@ -49,7 +49,7 @@ SNP_DENS_MIN: Min SNP densiy (SNPs/Mb). Default = 20.
 """""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
 
 # Path to DNA files.
-DNA_FILES_PATH = r'*********' 
+DNA_FILES_PATH = r'*********'
 
 # Path to .xlsx file.
 WORKING_DIRECTORY = r'*********'
@@ -57,7 +57,7 @@ WORKING_DIRECTORY = r'*********'
 # Path to min_map.txt file.
 MAP_PATH = r'c:/**********'
 
-# SUBJECTS to be compared from DNA_FILES_PATH. 
+# SUBJECTS to be compared from DNA_FILES_PATH.
 # Enter ['*'] to load all subjects. Leave empty ([]) to load none.
 SUBJECTS = ['****', '****', '****']
 
@@ -74,7 +74,7 @@ SHOW_NO_ROHS = False
 CHROM_TRUE_SIZE = False
 
 # Linearize the chromosome.
-LINEAR_CHROMOSOME = False
+LINEAR_CHROMOSOME = True
 
 # Resolution. Default = 1. Keep under 10. Set to 100 if full resolution is
 # desired. If LINEAR_CHROMOSOME is set to True, RESOLUTION will be automatically

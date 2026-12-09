@@ -13,6 +13,14 @@ def project_data():
             "boundary_ids": ["start", "rp1", "end"]}
 
 
+def test_linear_cm_axis_uses_genetic_map_fractions():
+    axis = Axis(1, GRCH37_LENGTHS[0], transform="linear-cm",
+                map_bp=(0, GRCH37_LENGTHS[0] // 2, GRCH37_LENGTHS[0]),
+                map_cm=(0.0, 100.0, 300.0))
+    assert axis.fraction(GRCH37_LENGTHS[0] // 2) == pytest.approx(100.0/300.0)
+    assert axis.fraction(GRCH37_LENGTHS[0]) == pytest.approx(1.0)
+
+
 def test_manual_split_and_merge_need_explicit_bp_column_mapping():
     data = project_data()
     split = [("start", 0, "H"), ("rp1", 1000000, "I"),

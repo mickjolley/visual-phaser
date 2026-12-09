@@ -345,7 +345,7 @@ def _legacy_load_individual_dna(ind, files_path, no_call_val, return_error=False
             df['position'] = pd.to_numeric(df['position'], errors='coerce')
             df = df.dropna(subset=['position'])
             df['position'] = df['position'].astype(int)
-            
+
             # Filter for valid genetic letters or the designated no-call value
             valid_alleles = {"A", "T", "C", "G", no_call_val}
             df = df[df["allele1"].isin(valid_alleles) & df["allele2"].isin(valid_alleles)]
@@ -609,7 +609,7 @@ def legacy_repair(dm, fir_snp_min, mm_dist):
     dm['match'] = new_matches
     return dm
 
-def get_dplot_optimized(q, dtot, dxtot, dstot, pair_name, chrom_true_size, resolution, linear_chromosome, chr_len, siblings):
+def get_dplot_optimized(q, dtot, dxtot, dstot, pair_name, chrom_true_size, resolution, linear_chromosome, chr_len, siblings, map_positions=None, map_cms=None):
     """
     Prepares the data for graphical representation (plotting).
     Bins the genetic data into 'pixels' for the output image.
@@ -661,10 +661,21 @@ def get_dplot_optimized(q, dtot, dxtot, dstot, pair_name, chrom_true_size, resol
             rnames.append(pair_name)
 
     # Linearize the chromosome if requested (stretches to standard length)
+    # Linearize by cM when requested; False retains BP-linear display.
     if linear_chromosome:
         target_res = 10000 if resolution == 10 else 1000
         dplot_final = pd.DataFrame({'match': 'grey', 'bar': 'grey', 'position': np.linspace(0, chr_len, target_res + 1)})
-        fracts = (dplot['position'].values / chr_len * target_res).round().astype(int)
+        if map_positions is not None and map_cms is not None:
+            map_positions = np.asarray(map_positions)
+            map_cms = np.asarray(map_cms)
+            genetic_positions = np.interp(dplot['position'].values, map_positions, map_cms)
+            genetic_start = np.interp(0, map_positions, map_cms)
+            genetic_end = np.interp(chr_len, map_positions, map_cms)
+            fractions = ((genetic_positions-genetic_start)/(genetic_end-genetic_start)
+                         if genetic_end > genetic_start else np.zeros(len(genetic_positions)))
+            fracts = (fractions*target_res).round().astype(int)
+        else:
+            fracts = (dplot['position'].values / chr_len * target_res).round().astype(int)
         valid = (fracts >= 0) & (fracts <= target_res)
         dplot_final.loc[fracts[valid], 'match'] = dplot['match'].to_numpy()[valid]
         dplot_final.loc[fracts[valid], 'bar'] = dplot['bar'].to_numpy()[valid]
@@ -678,7 +689,7 @@ def thread_chromosome(chrom, match_pairs, individuals, files_path, map_positions
     Orchestrates DNA loading, matching, smoothing, and image preparation.
     Executed in parallel for each chromosome.
     """
-    
+
     # Verify chromosome exists in all sibling DNA files
     for sib in siblings:
         sib_dna = worker_dna_cache.get(sib)
@@ -758,7 +769,7 @@ def thread_chromosome(chrom, match_pairs, individuals, files_path, map_positions
 
             dplot, rps, rnames = get_dplot_optimized(q, dtot, dxtot, dstot, pair_name, config_params['CHROM_TRUE_SIZE'],
                                                    config_params['RESOLUTION'], config_params['LINEAR_CHROMOSOME'],
-                                                   chr_len, siblings)
+                                                   chr_len, siblings, map_positions, map_cms)
             all_rps.extend(rps)
             all_rnames.extend(rnames)
             last_dplot_len = len(dplot)

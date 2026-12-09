@@ -191,6 +191,7 @@ def run(cfg, engine, realign=None):
                    "upstream_sha": "9e00b0a05b3aef4c238ba7d679af901d4fb94713",
                    "siblings": siblings, "kits": {}, "chromosomes": {}, "runs": [],
                    "scale_on": bool(setting(cfg, "SCALE_ON", True)),
+                   "linear_chromosome": bool(setting(cfg, "LINEAR_CHROMOSOME", True)),
                    "fir_tables": bool(setting(cfg, "FIR_TABLES", True)),
                    "auto_rp_assign": bool(setting(cfg, "AUTO_RP_ASSIGN", True)),
                    "display_resolution": float(setting(cfg, "RESOLUTION", 1)),
@@ -262,8 +263,11 @@ def run(cfg, engine, realign=None):
     parameters["DUPLICATE_POLICY"] = setting(cfg, "DUPLICATE_POLICY", "reject")
     parameters["RP_MIN_SNPS"] = setting(cfg, "RP_MIN_SNPS", 75)
     parameters["RP_SELECTION"] = "upstream-filtered-bars"
-    for key, default in (("RESOLUTION", 1), ("ARP_TOLERANCE", 250), ("MERGE_FILES", True), ("CHROM_TRUE_SIZE", False)):
+    for key, default in (("RESOLUTION", 1), ("ARP_TOLERANCE", 250), ("MERGE_FILES", True),
+                         ("CHROM_TRUE_SIZE", False), ("LINEAR_CHROMOSOME", True)):
         parameters[key] = setting(cfg, key, default)
+    linear_chromosome = bool(setting(cfg, "LINEAR_CHROMOSOME", True))
+    project["linear_chromosome"] = linear_chromosome
     parameters["GENETICS_PRESET"] = setting(cfg, "GENETICS_PRESET", "legacy")
     parameters["ARP_TOLERANCE_UNITS"] = "kb"
     run = {"id": uuid4().hex[:12], "mode": "cousins" if cousins else "siblings", "parameters": parameters,
@@ -283,15 +287,33 @@ def run(cfg, engine, realign=None):
         results = comparison_sequence(pool, input_folder, kit_indices, pairs, selected,
                                       worker_parameters, map_table, workers)
         for chrom in selected:
-            data = project["chromosomes"].get(str(chrom))
-            if data is None:
-                data = {"axis": asdict(Axis(chrom, GRCH37_LENGTHS[chrom-1])), "tracks": {},
-                        "candidates": [], "boundaries": [], "boundary_ids": [], "layout_verified": False}
-                data["track_width_pt"] = project["track_width_pt"] * (GRCH37_LENGTHS[chrom-1]/GRCH37_LENGTHS[0] if setting(cfg, "CHROM_TRUE_SIZE", False) else 1.)
             group = map_table[map_table.Chromosome == chrom]
             bp, cm = group.Position.to_numpy(), group.cM.to_numpy()
             if group.empty:
                 run["warnings"].append("Chr%s: no map coverage; genetic lengths unknown" % chrom)
+            map_bp = tuple(int(v) for v in bp)
+            map_cm = tuple(float(v) for v in cm)
+            transform = "linear-cm" if linear_chromosome and len(map_bp) >= 2 else "linear-bp"
+            axis = Axis(chrom, GRCH37_LENGTHS[chrom-1], transform=transform,
+                        map_bp=map_bp, map_cm=map_cm)
+            data = project["chromosomes"].get(str(chrom))
+            if data is None:
+                data = {"axis": asdict(axis), "tracks": {},
+                        "candidates": [], "boundaries": [], "boundary_ids": [], "layout_verified": False}
+            else:
+                data["axis"] = asdict(axis)
+            chromosome_true = bool(setting(cfg, "CHROM_TRUE_SIZE", False))
+            if chromosome_true:
+                if transform == "linear-cm" and map_cm:
+                    chromosome_cm = float(map_cm[-1]-map_cm[0])
+                    chr1 = map_table[map_table.Chromosome == 1]
+                    reference_cm = float(chr1.cM.to_numpy()[-1]-chr1.cM.to_numpy()[0]) if len(chr1) >= 2 else chromosome_cm
+                    data["track_width_pt"] = project["track_width_pt"] * chromosome_cm/reference_cm
+                else:
+                    data["track_width_pt"] = project["track_width_pt"] * (GRCH37_LENGTHS[chrom-1]/GRCH37_LENGTHS[0])
+            elif "track_width_pt" not in data:
+                data["track_width_pt"] = project["track_width_pt"]
+            data["manual_start"] = max([t["row"] for t in data["tracks"].values() if t.get("row") is not None] + [1]) + 3
             for _ in pairs:
                 result = next(results)
                 pair = tuple(result["pair"])
@@ -305,7 +327,8 @@ def run(cfg, engine, realign=None):
                 if old and setting(cfg, "APPEND_POLICY", "reject") != "replace":
                     raise ValueError("Changed pair already imported; set APPEND_POLICY='replace' explicitly")
                 result["row"] = old["row"] if old else (None if cousins else max([t["row"] for t in data["tracks"].values()] + [1])+2)
-                result["fingerprint"], result["run_id"] = fingerprint, run["id"]
+                result["fingerprint"] = hashlib.sha256(json.dumps([sorted((s, kit_meta[s]["sha256"]) for s in pair), parameters], sort_keys=True).encode()).hexdigest()
+                result["run_id"] = run["id"]
                 data["tracks"][key] = result
                 run["comparisons"].append(result)
                 if not cousins and pair[0] in siblings and pair[1] in siblings:
@@ -323,8 +346,11 @@ def run(cfg, engine, realign=None):
                 data["boundaries"] = boundaries
                 if len(boundaries) > 16377:
                     raise ValueError("Candidate count exceeds Excel columns; review without pixel suppression")
-                data["boundary_ids"] = [hashlib.sha256((str(chrom)+":"+str(b)).encode()).hexdigest()[:16] for b in data["boundaries"]]
-                data["manual_start"] = max([t["row"] for t in data["tracks"].values()] + [3])+4
+                data["boundary_ids"] = [hashlib.sha256((str(chrom)+":"+str(b)).encode()).hexdigest()[:16] for b in boundaries]
+            else:
+                if not data.get("boundaries"):
+                    data["boundaries"] = [0, GRCH37_LENGTHS[chrom-1]]
+                    data["boundary_ids"] = [hashlib.sha256((str(chrom)+":"+str(b)).encode()).hexdigest()[:16] for b in data["boundaries"]]
             project["chromosomes"][str(chrom)] = data
     run["elapsed_seconds"] = time.perf_counter()-started
     project["runs"].append({"id": run["id"], "mode": run["mode"], "chromosomes": selected,

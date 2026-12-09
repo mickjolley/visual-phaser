@@ -18,17 +18,44 @@ class Axis:
     assembly: str = "GRCh37"
     transform: str = "linear-bp"
     version: int = 1
+    map_bp: tuple = ()
+    map_cm: tuple = ()
 
     def __post_init__(self):
-        if (self.assembly != "GRCh37" or self.transform != "linear-bp"
+        if (self.assembly != "GRCh37" or self.transform not in ("linear-bp", "linear-cm")
                 or self.version != 1 or not 1 <= self.chromosome <= 23
                 or self.start != 0 or self.end != GRCH37_LENGTHS[self.chromosome - 1]):
             raise ValueError("Unsupported or invalid axis; never guess a legacy transform")
+        if self.transform == "linear-cm":
+            if len(self.map_bp) != len(self.map_cm) or len(self.map_bp) < 2:
+                raise ValueError("linear-cm axis requires paired bp/cM map points")
 
     def fraction(self, bp):
         if not self.start <= bp <= self.end:
             raise ValueError("Coordinate outside chromosome axis")
-        return (bp - self.start) / (self.end - self.start)
+        if self.transform == "linear-bp":
+            return (bp - self.start) / (self.end - self.start)
+        cm = interpolate(bp, self.map_bp, self.map_cm)
+        start_cm = interpolate(self.start, self.map_bp, self.map_cm)
+        end_cm = interpolate(self.end, self.map_bp, self.map_cm)
+        if end_cm <= start_cm:
+            raise ValueError("Genetic map has no chromosome length")
+        return (cm - start_cm) / (end_cm - start_cm)
+
+
+def interpolate(value, positions, values):
+    """Linear interpolation between paired bp/cM map points."""
+    import bisect
+    if value <= positions[0]:
+        return values[0]
+    if value >= positions[-1]:
+        return values[-1]
+    i = bisect.bisect_right(positions, value) - 1
+    lo_p, hi_p = positions[i], positions[i + 1]
+    lo_v, hi_v = values[i], values[i + 1]
+    if hi_p == lo_p:
+        return lo_v
+    return lo_v + (value - lo_p) / (hi_p - lo_p) * (hi_v - lo_v)
 
 
 def validate_boundaries(axis, boundaries):
@@ -39,13 +66,22 @@ def validate_boundaries(axis, boundaries):
     return values
 
 
-def piecewise_x(bp, boundaries, points):
-    """Map an interval endpoint through the actual measured RP column geometry."""
+def piecewise_x(bp, boundaries, points, map_bp=(), map_cm=()):
+    """Map a BP endpoint through measured RP column geometry."""
     import bisect
     if len(boundaries) != len(points) or not boundaries[0] <= bp <= boundaries[-1]:
         raise ValueError("Invalid piecewise transform")
     i = min(bisect.bisect_right(boundaries, bp) - 1, len(boundaries) - 2)
-    return points[i] + (bp - boundaries[i]) / (boundaries[i + 1] - boundaries[i]) * (points[i + 1] - points[i])
+    if len(map_bp) == len(map_cm) and len(map_bp) >= 2:
+        lo_bp, hi_bp = boundaries[i], boundaries[i + 1]
+        lo_cm = interpolate(lo_bp, map_bp, map_cm)
+        hi_cm = interpolate(hi_bp, map_bp, map_cm)
+        cm = interpolate(bp, map_bp, map_cm)
+        fraction = (cm - lo_cm) / (hi_cm - lo_cm) if hi_cm > lo_cm else 0.0
+    else:
+        lo_bp, hi_bp = boundaries[i], boundaries[i + 1]
+        fraction = (bp - lo_bp) / (hi_bp - lo_bp)
+    return points[i] + fraction * (points[i + 1] - points[i])
 
 
 def solve_columns(boundaries, axis, origin, width, set_width, measure_end, tolerance=.75):

@@ -330,8 +330,9 @@ KIT_FILES = {'Alice': 'vendor_export_123.txt'}
      `TRACK_WIDTH_PT` and `RESOLUTION` for track sizing.
    - CHROM_TRUE_SIZE: The fork uses continuous physical chromosome geometry in columns;
      current workbook graphics share this BP-to-column mapping.
-   - LINEAR_CHROMOSOME: Regions with no drawable data remain visible as white in the
-     upper SNP-state band and grey in the lower missing-coverage band.
+   - LINEAR_CHROMOSOME: Default `True` uses cM-linear chromosome geometry from the
+     genetic map. `False` uses BP-linear geometry. Both presets use the same meaning;
+     regions with no drawable data remain white in the upper band and grey below.
   ---
 
 5. Software Operation
@@ -361,7 +362,7 @@ KIT_FILES = {'Alice': 'vendor_export_123.txt'}
    - Bottom evidence band:
        - Orange: reported FIR segment.
        - Blue: reported HIR segment.
-       - Black: observed region without a reported FIR/HIR segment (NIR or unreported evidence).
+       - Black: observed region without a reported FIR/HIR segment (NIRs or unreported evidence).
        - Grey: missing/UNKNOWN coverage.
        - White: no lower-band evidence interval is drawn.
    - The top of each chromosome sheet has a separate Mb ruler aligned to the same BP geometry.

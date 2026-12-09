@@ -20,6 +20,7 @@ from openpyxl.utils.cell import coordinate_from_string
 from .project import METADATA_SHEET, WorkbookParts, encode_metadata, validate_xlsx
 from .render import chromosome_image, scale_image
 from .workbook import BOUNDARY_SHEET, CANDIDATE_SHEET, apply_boundary_mapping, boundary_rows, candidate_rows
+from .coordinates import Axis
 
 S = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -319,7 +320,8 @@ def update_offline(path, project, selected=None, realign=False):
             widths = column_widths(root, count)
             if realign:
                 width = data.get("track_width_pt", project["track_width_pt"])
-                widths = [max(.1, min(255., (b-a)/data["axis"]["end"]*width/5.25))
+                axis = Axis(**data["axis"])
+                widths = [max(.1, min(255., (axis.fraction(b)-axis.fraction(a))*width/5.25))
                           for a, b in zip(data["boundaries"], data["boundaries"][1:])]
                 set_widths(root, widths)
             points = [0.]
@@ -337,7 +339,8 @@ def update_offline(path, project, selected=None, realign=False):
                     set_cell(root, 2, i, bp, left_style(existing.get("s", "0") if existing is not None else 0))
                 row_node(root, 1).set("ht", "26.25"); row_node(root, 1).set("customHeight", "1")
                 png = Path(temp)/(chrom+"-scale.png")
-                scale_image(data["boundaries"], points, png)
+                scale_image(data["boundaries"], points, png,
+                            tuple(data["axis"].get("map_bp", ())), tuple(data["axis"].get("map_cm", ())))
                 pictures.append(("VP_scale", 1, count, png))
             lastrow = max([int(r.attrib["r"]) for r in root.findall("s:sheetData/s:row", NS)] + [0])
             drawing_node = root.find(q("drawing"))
@@ -357,7 +360,8 @@ def update_offline(path, project, selected=None, realign=False):
                 set_cell(root, row, 7, " - ".join(project.get("kit_labels", {}).get(k, k) for k in track["pair"]))
                 row_node(root, row).set("ht", "26.25"); row_node(root, row).set("customHeight", "1")
                 png = Path(temp)/(chrom+"-"+key+".png")
-                chromosome_image(track, data["boundaries"], points, png)
+                chromosome_image(track, data["boundaries"], points, png,
+                                 tuple(data["axis"].get("map_bp", ())), tuple(data["axis"].get("map_cm", ())))
                 pictures.append(("VP_"+key, row, count, png))
             drawings.append(replace_graphics(parts, part, root, pictures))
             update_dimension(root)
@@ -376,25 +380,6 @@ def update_offline(path, project, selected=None, realign=False):
         if not any(n.get("PartName") == "/"+drawing for n in content_types):
             ET.SubElement(content_types, q("Override", C), PartName="/"+drawing,
                           ContentType="application/vnd.openxmlformats-officedocument.drawing+xml")
-    if not realign and project["runs"]:
-        run = project["runs"][-1]; title = "VP Run "+run["id"]
-        if title not in sheets:
-            part = "xl/worksheets/vp_"+run["id"]+".xml"
-            root = ET.Element(q("worksheet"))
-            values = [["Chr", "Pair ID", "Pair", "Status"]]
-            for status in run["statuses"]:
-                track = project["chromosomes"][str(status["chromosome"])]["tracks"][status["pair_id"]]
-                values.append([status["chromosome"], status["pair_id"], track["label"], status["status"]])
-            update_table(root, values, 4); parts[part] = serialize(root)
-            workbook = ET.fromstring(parts["xl/workbook.xml"]); nodes = require_child(workbook, q("sheets"))
-            relid = "rIdVP"+run["id"]
-            ET.SubElement(nodes, q("sheet"), {"name": title, "sheetId": str(max(int(n.attrib["sheetId"]) for n in nodes)+1), q("id", R): relid})
-            parts["xl/workbook.xml"] = serialize(workbook, parts["xl/workbook.xml"])
-            relations = ET.fromstring(parts["xl/_rels/workbook.xml.rels"])
-            ET.SubElement(relations, q("Relationship", P), Id=relid, Type=R+"/worksheet", Target="/"+part)
-            parts["xl/_rels/workbook.xml.rels"] = serialize(relations, parts["xl/_rels/workbook.xml.rels"])
-            ET.SubElement(content_types, q("Override", C), PartName="/"+part,
-                          ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml")
     formats.set("count", str(len(formats)))
     parts["xl/styles.xml"] = serialize(styles, parts["xl/styles.xml"])
     parts["[Content_Types].xml"] = serialize(content_types, parts["[Content_Types].xml"])

@@ -4,7 +4,7 @@ from itertools import accumulate
 import math
 from typing import Sequence, TypeVar
 from PIL import Image, ImageDraw, ImageFont
-from .coordinates import piecewise_x
+from .coordinates import piecewise_x, interpolate
 from .packed import PackedRows, CompressedRows
 import numpy as np
 
@@ -54,19 +54,21 @@ class TrackIndex:
 
 
 def tile(track, start, end, path, pixels=512, index=None, boundaries=None, points=None,
-         height=24, split=12):
+         map_bp=(), map_cm=(), height=24, split=12):
     image = Image.new("RGB", (pixels, height), "white")
     draw = ImageDraw.Draw(image)
     def x(bp):
-        return (piecewise_x(bp, boundaries, points) if boundaries is not None
+        return (piecewise_x(bp, boundaries, points, map_bp, map_cm) if boundaries is not None
                 else (bp-start)/(end-start)*pixels)
     def interval(a, b, color, top, bottom):
         a, b = max(a, start), min(b, end)
         if b <= a:
             return
-        x0 = int(x(a))
-        x1 = max(x0, int(x(b))-1)
-        draw.rectangle((x0, top, min(pixels-1, x1), bottom), fill=color)
+        # A terminal cM plateau can map both endpoints to x == pixels.
+        # Clip BOTH edges before enforcing the minimum one-pixel interval.
+        x0 = max(0, min(pixels-1, int(x(a))))
+        x1 = max(x0, min(pixels-1, int(x(b))-1))
+        draw.rectangle((x0, top, x1, bottom), fill=color)
     states = track["states"] if index is None else index.states.overlapping(start, end)
     for a, b, state in states:
         if state != "grey":
@@ -100,30 +102,53 @@ def image_geometry(boundaries, column_points):
     return pixels, points
 
 
-def chromosome_image(track, boundaries, column_points, path):
+def chromosome_image(track, boundaries, column_points, path, map_bp=(), map_cm=()):
     pixels, points = image_geometry(boundaries, column_points)
     tile(track, boundaries[0], boundaries[-1], path, pixels=pixels,
-         index=TrackIndex(track), boundaries=boundaries, points=points, height=35, split=20)
+         index=TrackIndex(track), boundaries=boundaries, points=points,
+         map_bp=map_bp, map_cm=map_cm, height=35, split=20)
 
 
-def scale_image(boundaries, column_points, path):
-    """One Mb ruler, aligned to the same piecewise BP transform as pair images."""
+def scale_image(boundaries, column_points, path, map_bp=(), map_cm=()):
+    """A ruler aligned to the same BP/cM piecewise transform as pair images."""
     pixels, points = image_geometry(boundaries, column_points)
     image = Image.new("RGB", (pixels, 35), "white")
     draw, font = ImageDraw.Draw(image), ImageFont.load_default(size=12)
     end = boundaries[-1]
-    target = end/max(2, pixels//100)
-    power = 10**math.floor(math.log10(target))
-    major = next(n*power for n in (1, 2, 5, 10) if n*power >= target)
-    minor = max(1, int(major/5))
     draw.line((0, 32, pixels-1, 32), fill="black")
-    for bp in range(0, end+1, minor):
-        x = min(pixels-1, round(piecewise_x(bp, boundaries, points)))
-        draw.line((x, 24 if bp % major == 0 else 29, x, 34), fill="black")
-        if bp % major == 0:
-            label = "%g" % (bp/1000000)
-            width = draw.textbbox((0, 0), label, font=font)[2]
-            draw.text((max(0, min(pixels-width, x-width/2)), 4), label, fill="black", font=font)
+    if len(map_bp) == len(map_cm) and len(map_bp) >= 2:
+        start_cm = interpolate(boundaries[0], map_bp, map_cm)
+        end_cm = interpolate(end, map_bp, map_cm)
+        target = (end_cm-start_cm)/max(2, pixels//100)
+        power = 10**math.floor(math.log10(target))
+        major = next(n*power for n in (1, 2, 5, 10) if n*power >= target)
+        minor = major/5
+        tick_count = int(math.ceil((end_cm-start_cm)/minor))
+        major_origin = math.ceil(start_cm/major)*major
+        for i in range(tick_count+1):
+            cm = start_cm+i*minor
+            if cm > end_cm:
+                break
+            bp = interpolate(cm, map_cm, map_bp)
+            x = min(pixels-1, round(piecewise_x(bp, boundaries, points, map_bp, map_cm)))
+            is_major = abs(((cm-major_origin)/major)-round((cm-major_origin)/major)) < .001
+            draw.line((x, 24 if is_major else 29, x, 34), fill="black")
+            if is_major:
+                label = "%g cM" % cm
+                width = draw.textbbox((0, 0), label, font=font)[2]
+                draw.text((max(0, min(pixels-width, x-width/2)), 4), label, fill="black", font=font)
+    else:
+        target = end/max(2, pixels//100)
+        power = 10**math.floor(math.log10(target))
+        major = next(n*power for n in (1, 2, 5, 10) if n*power >= target)
+        minor = max(1, int(major/5))
+        for bp in range(0, end+1, minor):
+            x = min(pixels-1, round(piecewise_x(bp, boundaries, points)))
+            draw.line((x, 24 if bp % major == 0 else 29, x, 34), fill="black")
+            if bp % major == 0:
+                label = "%g" % (bp/1000000)
+                width = draw.textbbox((0, 0), label, font=font)[2]
+                draw.text((max(0, min(pixels-width, x-width/2)), 4), label, fill="black", font=font)
     image.save(path)
 
 

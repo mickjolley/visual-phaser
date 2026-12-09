@@ -1,0 +1,3 @@
+Chromosome	Position	cM
+1	1	0.0
+1	10000000	30.0

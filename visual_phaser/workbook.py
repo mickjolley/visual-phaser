@@ -59,7 +59,7 @@ def initial_workbook(path, project):
     for chrom, data in sorted(project["chromosomes"].items(), key=lambda x: int(x[0])):
         print("[VP_PROGRESS] Building Chr%s worksheet" % chrom, flush=True)
         ws = wb.create_sheet("Chr" + chrom)
-        ws["G1"] = "Position (Mb)" if project.get("scale_on", True) else None
+        ws["G1"] = ("Position (cM)" if data["axis"].get("transform") == "linear-cm" else "Position (Mb)") if project.get("scale_on", True) else None
         ws["B1"] = "Layout UNVERIFIED"
         ws.column_dimensions["A"].width = 1
         for col, width in zip("BCDEFG", TABLE_COLUMN_WIDTHS):
@@ -70,7 +70,8 @@ def initial_workbook(path, project):
             if project.get("scale_on", True):
                 ws.cell(2, 8+i, bp).alignment = Alignment(horizontal="left")
             # Deterministic fallback only. No claim that Excel point widths match.
-            fraction = (data["boundaries"][i+1]-bp)/data["axis"]["end"]
+            axis = Axis(**data["axis"])
+            fraction = axis.fraction(data["boundaries"][i+1])-axis.fraction(bp)
             ws.column_dimensions[get_column_letter(8+i)].width = max(.1, min(255, fraction*data.get("track_width_pt", project["track_width_pt"])/5.25))
             points.append(points[-1]+ws.column_dimensions[get_column_letter(8+i)].width*5.25)
         data["offline_column_points"] = points
@@ -128,12 +129,6 @@ def initial_workbook(path, project):
         for row in rows:
             ws.append(row)
         ws.freeze_panes = "A2"
-    if project["runs"]:
-        ws = wb.create_sheet("VP Run " + project["runs"][-1]["id"])
-        ws.append(["Chr", "Pair ID", "Pair", "Status"])
-        for status in project["runs"][-1]["statuses"]:
-            track = project["chromosomes"][str(status["chromosome"])]["tracks"][status["pair_id"]]
-            ws.append([status["chromosome"], status["pair_id"], track["label"], status["status"]])
     if project.get("reference_notice"):
         reference = wb.create_sheet("VP Reference")
         reference["A1"] = project["reference_notice"]
@@ -155,13 +150,17 @@ def initial_workbook(path, project):
                 ws.add_image(image)
             if project.get("scale_on", True):
                 png = Path(temp) / (chrom+"-scale.png")
-                scale_image(data["boundaries"], data["offline_column_points"], png)
+                scale_image(data["boundaries"], data["offline_column_points"], png,
+                            tuple(data["axis"].get("map_bp", ())), tuple(data["axis"].get("map_cm", ())))
+
                 add_graphic(png, 1)
             for key, track in data["tracks"].items():
                 if not track.get("display", True):
                     continue
                 image_path = Path(temp) / (chrom + "-" + key + ".png")
-                chromosome_image(track, data["boundaries"], data["offline_column_points"], image_path)
+                chromosome_image(track, data["boundaries"], data["offline_column_points"], image_path,
+                                     tuple(data["axis"].get("map_bp", ())), tuple(data["axis"].get("map_cm", ())))
+
                 add_graphic(image_path, track["row"])
         print("[VP_PROGRESS] Saving workbook", flush=True)
         wb.save(path)
@@ -353,7 +352,7 @@ def update_com(path, project, selected=None, realign=False):
                     shape = ws.Shapes(i)
                     if str(shape.Name).startswith("VP_"):
                         shape.Delete()
-                ws.Cells(1, 7).Value = "GRCh37 bp | Excel " + str(app.Version) + " | max error %.3f pt" % errors["max_pt"]
+                ws.Cells(1, 7).Value = (("GRCh37 cM | Excel " if axis.transform == "linear-cm" else "GRCh37 bp | Excel ") + str(app.Version) + " | max error %.3f pt" % errors["max_pt"])
                 for i, bp in enumerate(data["boundaries"][:-1]):
                     if project.get("scale_on", True):
                         ws.Cells(2, 8+i).Value = bp
@@ -362,7 +361,9 @@ def update_com(path, project, selected=None, realign=False):
                     ws.Range(ws.Cells(2, 8), ws.Cells(2, 8+count)).HorizontalAlignment = -4131
                     ws.Rows(1).RowHeight = 26.25
                     png = Path(temp) / (chrom+"-scale.png")
-                    scale_image(data["boundaries"], points, png)
+                    scale_image(data["boundaries"], points, png,
+                                tuple(data["axis"].get("map_bp", ())), tuple(data["axis"].get("map_cm", ())))
+
                     shape = ws.Shapes.AddPicture(str(png.resolve()), False, True,
                         points[0], float(ws.Cells(1, 8).Top), points[-1]-points[0], 26.25)
                     shape.Name, shape.Placement = "VP_scale", 1
@@ -378,32 +379,15 @@ def update_com(path, project, selected=None, realign=False):
                     ws.Rows(row).RowHeight = 26.25
                     ws.Range(ws.Cells(row, 8), ws.Cells(row, 7+count)).Interior.Color = 8421504
                     png = Path(temp) / (chrom + "-" + key + ".png")
-                    chromosome_image(track, data["boundaries"], points, png)
+                    chromosome_image(track, data["boundaries"], points, png,
+                                     tuple(data["axis"].get("map_bp", ())), tuple(data["axis"].get("map_cm", ())))
+
                     shape = ws.Shapes.AddPicture(str(png.resolve()), False, True,
                         points[0], float(ws.Cells(row, 8).Top), points[-1]-points[0], 26.25)
                     shape.Name = "VP_" + key
                     shape.Placement = 1
                 data["layout_verified"] = True
-            project["com_initialized"] = True
-            # Each import has its own visible, owned report. No-match
-            # suppression cannot erase completion/status evidence.
-            if not realign and project["runs"]:
-                run = project["runs"][-1]
-                title = "VP Run " + run["id"]
-                titles = [str(wb.Worksheets(i).Name) for i in range(1, wb.Worksheets.Count+1)]
-                if title not in titles:
-                    report = wb.Worksheets.Add(After=wb.Worksheets(wb.Worksheets.Count))
-                    report.Name = title
-                    rows: list[list[Any]] = [["Chr", "Pair ID", "Pair", "Status / Type", "Start bp", "End bp", "SNPs", "cM"]]
-                    for status in run["statuses"]:
-                        track = project["chromosomes"][str(status["chromosome"])]["tracks"].get(status["pair_id"])
-                        rows.append([status["chromosome"], status["pair_id"], track["label"] if track else "",
-                                     status["status"], None, None, None, None])
-                        for s in track["segments"] if track else []:
-                            if s["reported"] and (s["type"] != "FIR" or project.get("fir_tables", True)):
-                                rows.append([status["chromosome"], status["pair_id"], track["label"], s["type"],
-                                             s["start"], s["end"], s["snps"], s["cm"]])
-                    _write_rows(report, rows)
+            # Run status remains in metadata; no per-run worksheet is created.
             meta = wb.Worksheets(METADATA_SHEET)
             meta.Cells.ClearContents()
             _write_rows(meta, [[chunk] for chunk in encode_metadata(project)])

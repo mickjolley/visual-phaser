@@ -13,6 +13,17 @@ from visual_phaser.workbook import snapshot_workbook
 from synthetic import make_project
 
 
+def test_workbook_has_no_per_run_tabs(tmp_path, vp):
+    cfg = make_project(tmp_path)
+    run(cfg, vp)
+    path = Path(cfg.WORKING_DIRECTORY) / "synthetic.xlsx"
+    wb = load_workbook(path)
+    try:
+        assert not any(name.startswith("VP Run ") for name in wb.sheetnames)
+    finally:
+        wb.close()
+
+
 def test_original_table_widths_alignment_and_outlines(tmp_path, vp):
     from openpyxl import Workbook
     cfg = make_project(tmp_path)

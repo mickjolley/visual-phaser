@@ -121,8 +121,8 @@ SHOW_NO_MATCHES = True
 # Chromosome true size. Set to False for normalized size.
 CHROM_TRUE_SIZE = False
 
-# Linearize the chromosome.
-LINEAR_CHROMOSOME = False
+# Linearize the chromosome in cM. Set False for linear base-pair display.
+LINEAR_CHROMOSOME = True
 
 # Select merging of DNA files. Default = True
 MERGE_FILES = True

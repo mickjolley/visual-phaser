@@ -1,0 +1,84 @@
+{
+  "project_id": "ee7b376a-7ad6-4e9e-bcd5-81454024508e",
+  "schema": 1,
+  "runs": [
+    {
+      "id": "4a551434f3d2",
+      "mode": "siblings",
+      "chromosomes": [
+        1
+      ],
+      "statuses": [
+        {
+          "pair_id": "820ce3a63b80c7962bee",
+          "chromosome": 1,
+          "status": "OK"
+        },
+        {
+          "pair_id": "21b64cf3676d0282117e",
+          "chromosome": 1,
+          "status": "OK"
+        },
+        {
+          "pair_id": "a7b296066849c5197d9c",
+          "chromosome": 1,
+          "status": "OK"
+        }
+      ]
+    }
+  ],
+  "reference_source_id": null,
+  "kits": {
+    "sib-A": {
+      "id": "sib-A",
+      "sha256": "7301df2f6e7785ddc0322fb709070074fe7cfdfc078079bc7202a354aeddfcf7",
+      "build": {
+        "assembly": "GRCh37",
+        "metadata": [
+          "GRCh37"
+        ],
+        "verified_markers": 0,
+        "strand": "as supplied; no inferred flips; palindromic sites unresolved"
+      },
+      "alias_rows_collapsed": 0,
+      "duplicate_conflicts": [],
+      "duplicate_resolution_log": []
+    },
+    "sib-B": {
+      "id": "sib-B",
+      "sha256": "d612017e191b690500fa8354765db552771a161e576ffa69b4d8a023596c9b87",
+      "build": {
+        "assembly": "GRCh37",
+        "metadata": [
+          "GRCh37"
+        ],
+        "verified_markers": 0,
+        "strand": "as supplied; no inferred flips; palindromic sites unresolved"
+      },
+      "alias_rows_collapsed": 0,
+      "duplicate_conflicts": [],
+      "duplicate_resolution_log": []
+    },
+    "sib-C": {
+      "id": "sib-C",
+      "sha256": "e409930a9c74d60a80027138fb2d3fbfdfc63d7b9acdbe2ef45884291fd7b63c",
+      "build": {
+        "assembly": "GRCh37",
+        "metadata": [
+          "GRCh37"
+        ],
+        "verified_markers": 0,
+        "strand": "as supplied; no inferred flips; palindromic sites unresolved"
+      },
+      "alias_rows_collapsed": 0,
+      "duplicate_conflicts": [],
+      "duplicate_resolution_log": []
+    }
+  },
+  "map_sha256": "3b833aeab0f0929b90866f5d9f5f112885306585c104042b8835ff1a14eab844",
+  "layout": {
+    "1": {
+      "verified": false
+    }
+  }
+}
