@@ -10,6 +10,16 @@ def parse_fork_value(name, text):
     definition = FIELD_DEFINITIONS[name]
     text = str(text).strip()
     kind = definition['type']
+    if kind == 'optional_int':
+        if text.lower() in ('', 'auto', 'automatic', 'none', 'automatic (n - 2)'):
+            return None
+        try:
+            value = int(text)
+        except ValueError as error:
+            raise ValueError(name + ': enter Automatic or a positive integer') from error
+        if not definition['min'] <= value <= definition['max']:
+            raise ValueError(name + ': enter Automatic or a positive integer')
+        return value
     if kind == 'choice':
         if text not in definition['choices']:
             raise ValueError(name + ': select one of ' + ', '.join(definition['choices']))
@@ -52,7 +62,9 @@ def parse_fork_value(name, text):
 
 
 def display_fork_value(name, value):
-    if name == 'INPUT_BUILD' and value is None:
+    if FIELD_DEFINITIONS[name]['type'] == 'optional_int' and value is None:
+        text = 'Automatic (N - 2)'
+    elif name == 'INPUT_BUILD' and value is None:
         text = 'From input file metadata'
     elif FIELD_DEFINITIONS[name]['type'] == 'mapping':
         text = pformat(value, width=65, sort_dicts=False)

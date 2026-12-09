@@ -37,6 +37,37 @@ Use a new output folder for each fresh sibling run.
 The existing `VP_Config_GUI.py` remains the configuration editor. Install its
 optional dependency with `python -m pip install -r requirements-gui.txt`.
 Additional fork assignments are preserved when it saves.
+Use **Save As...** or **File > Save Config As...** (`Ctrl+Shift+S`) to save a
+separate configuration. The selected file becomes active for subsequent saves
+and runs; its path appears in the title. Use **Load Configuration** to reopen
+that file in a later session.
+**Run** is disabled while an analysis is active. The red **Stop** button ends
+that run and its worker processes without closing the editor. Run becomes
+available after stopping or normal completion; the window close control and
+**File > Exit** still close the editor.
+
+Genetic comparisons use a spawned process pool by default with two hardware
+threads left free: `max(1, os.cpu_count() - 2)`, capped by chromosome/pair task
+count. `MAX_WORKERS = None` selects this automatic policy; a positive integer
+overrides it. Windows process pools also have a 61-worker platform limit. Input kits are
+staged once as temporary chromosome files; workers load only their current pair
+and chromosome, and outstanding tasks are bounded by the worker count. The
+parent releases full input genomes before spawning workers. Workbook creation
+and publication remain in the parent process, with progress messages for
+worksheets, images, saving, validation and report exports.
+
+Raw marker evidence and display intervals use packed numeric arrays in memory
+and lossless compressed payloads in hidden workbook metadata. Existing project
+metadata remains readable; JSON segment reports retain ordinary marker arrays
+and are streamed to disk. New workbooks require this version of the fork to
+decode packed evidence; older versions do not understand that encoding.
+
+Cousin imports generate graphics and segment summaries without retaining raw
+marker arrays, repair audit rows or RP candidate diagnostics. Their drawing
+intervals remain compressed, expand for one track when rendering, and are
+released afterwards. This small drawing source supports later realignment;
+cousin JSON reports omit drawing intervals. Sibling boundaries and RP reviews
+remain unchanged by cousin imports. Older cousin tracks are compacted when read.
 
 Python 3.8 remains a compatibility target. The requirements files select
 NumPy 1.24.4, pandas 2.0.3, Pillow 10.4.0 and pytest 8.3.5 on Python 3.8;

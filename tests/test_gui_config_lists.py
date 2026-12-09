@@ -41,6 +41,7 @@ class ConfigControls:
     _update_config_lines = VPConfigBoaFrame._update_config_lines
     LoadConfig = VPConfigBoaFrame.LoadConfig
     SaveConfig = VPConfigBoaFrame.SaveConfig
+    OnSaveAsButton = VPConfigBoaFrame.OnSaveAsButton
     _default_value_for_field = VPConfigBoaFrame._default_value_for_field
     _init_fork_algorithm_controls = VPConfigBoaFrame._init_fork_algorithm_controls
     _bind_dirty_events = VPConfigBoaFrame._bind_dirty_events
@@ -115,6 +116,7 @@ def test_loaded_config_requires_saving_when_placeholders_are_removed(tmp_path, p
 
 @pytest.mark.parametrize("field,value", [
     ("WORKBOOK_BACKEND", "com"), ("TRACK_WIDTH_PT", 912.5),
+    ("MAX_WORKERS", None), ("MAX_WORKERS", 6),
     ("GENETICS_PRESET", "improved"), ("KIT_FILES", {"Moe": r"C:\kits\input.txt"}),
     ("VCF_SAMPLES", {"Moe": "sample_1"}), ("INPUT_BUILD", None),
     ("INPUT_BUILD", "GRCh37"), ("MAP_BUILD", "GRCh37"),
@@ -134,6 +136,54 @@ def test_fork_fields_preserve_value_types_when_loaded_and_saved(field, value):
     assert "# retain this comment" in "".join(updated)
 
 
+@pytest.mark.parametrize("workers", [None, 5])
+def test_new_gui_instance_reloads_all_saved_fork_fields(tmp_path, workers):
+    from VP_Config_Resources import FIELD_DEFINITIONS, FORK_FIELDS
+    values = {name: definition['default'] for name, definition in FIELD_DEFINITIONS.items()
+              if name in FORK_FIELDS}
+    values.update(WORKBOOK_BACKEND="com", MAX_WORKERS=workers, TRACK_WIDTH_PT=987.5,
+                  GENETICS_PRESET="improved", KIT_FILES={"synthetic": "synthetic.txt"},
+                  VCF_SAMPLES={"synthetic": "sample"}, INPUT_BUILD="GRCh37",
+                  BUILD_MARKERS={"rsSynthetic": (1, 12345)}, RP_MIN_SNPS=123,
+                  DUPLICATE_POLICY="unknown", APPEND_POLICY="replace", MAX_DISPLAY_GAP_BP=456789)
+    path = tmp_path / "VP_configV1.py"
+    path.write_text("# synthetic config\nCUSTOM = 123\n")
+    first = ConfigControls("WORKBOOK_BACKEND", "")
+    first.controls = {name: TextControl() for name in FORK_FIELDS}
+    first.config_path = str(path)
+    for name, value in values.items():
+        first._populate_control(name, first.controls[name], value)
+    assert first.SaveConfig()
+    assert str(path) in first.status
+    saved = {}
+    exec(path.read_text(), {}, saved)
+    assert all(saved[name] == value for name, value in values.items())
+    assert saved["CUSTOM"] == 123
+    second = ConfigControls("WORKBOOK_BACKEND", "")
+    second.controls = {name: TextControl() for name in FORK_FIELDS}
+    second.config_path = str(path)
+    second.LoadConfig()
+    assert not second._is_dirty and not second._loading_controls
+    assert str(path) in second.status
+    assert {name: second._collect_control_value(name, control)
+            for name, control in second.controls.items()} == values
+    assert second.SaveConfig()
+    assert path.read_text().count("WORKBOOK_BACKEND =") == 1
+
+
+def test_every_new_config_entry_has_a_gui_control():
+    from VP_Config_Resources import FORK_FIELDS
+    root = Path(__file__).resolve().parents[1]
+    source = ast.parse((root / "VP_configV1.py").read_text(encoding="utf-8-sig"))
+    assignments = {target.id for node in source.body if isinstance(node, ast.Assign)
+                   for target in node.targets if isinstance(target, ast.Name)}
+    original_fields = set(VPConfigBoaFrame._build_controls_map.__code__.co_consts)
+    # The constants include one tuple containing the fixed control-map keys.
+    original_fields.update(key for value in VPConfigBoaFrame._build_controls_map.__code__.co_consts
+                           if isinstance(value, tuple) for key in value)
+    assert assignments <= original_fields | set(FORK_FIELDS)
+
+
 def test_fork_controls_are_created_with_defaults_and_dirty_events(monkeypatch):
     from VP_Config_Resources import FIELD_DEFINITIONS, FORK_FIELDS
 
@@ -148,6 +198,9 @@ def test_fork_controls_are_created_with_defaults_and_dirty_events(monkeypatch):
 
         def SetMinSize(self, size):
             self.minimum_size = size
+
+        def SetInitialSize(self, size):
+            self.initial_size = size
 
         def Bind(self, event, handler):
             self.bindings.append((event, handler))
@@ -169,6 +222,7 @@ def test_fork_controls_are_created_with_defaults_and_dirty_events(monkeypatch):
         monkeypatch.setattr(toolkit, name, value, raising=False)
     events = []
     gui = ConfigControls("SIBLINGS", "")
+    gui.mmDistSpin = SimpleNamespace(GetSize=lambda: SimpleNamespace(width=100))
     gui.numericPanel = SimpleNamespace(Layout=lambda: events.append("layout"),
                                        FitInside=lambda: events.append("fit"))
     gui.numericGridSizer = SimpleNamespace(Add=lambda *args: events.append(args))
@@ -180,6 +234,12 @@ def test_fork_controls_are_created_with_defaults_and_dirty_events(monkeypatch):
         assert gui._collect_control_value(name, control) == FIELD_DEFINITIONS[name]["default"]
         assert len(control.bindings) == 1
         assert name in control.tooltip
+        if FIELD_DEFINITIONS[name]['type'] == 'mapping':
+            assert control.minimum_size == (280, 75)
+        else:
+            assert control.initial_size == (100, -1)
+        addition = next(item for item in events if isinstance(item, tuple) and item[0] is control)
+        assert bool(addition[2] & toolkit.EXPAND) == (FIELD_DEFINITIONS[name]['type'] == 'mapping')
     assert events[-2:] == ["layout", "fit"]
     gui.controls["WORKBOOK_BACKEND"].bindings[0][1](SimpleNamespace(Skip=lambda: None))
     assert gui._is_dirty
@@ -223,6 +283,7 @@ def test_older_config_defaults_are_saved_and_multiline_values_remain_valid(tmp_p
     ("VCF_SAMPLES", "{'Moe': ''}"), ("BUILD_MARKERS", "{'rsExample': (24, 5)}"),
     ("BUILD_MARKERS", "{'rsExample': (1, 0)}"), ("GENETICS_PRESET", "typo"),
     ("INPUT_BUILD", "GRCh38"), ("APPEND_POLICY", "overwrite"),
+    ("MAX_WORKERS", "0"), ("MAX_WORKERS", "-2"), ("MAX_WORKERS", "1.5"),
     ("KIT_FILES", "__import__('os').getcwd()"),
 ])
 def test_invalid_fork_values_block_save_without_changing_file(tmp_path, monkeypatch, field, text):
@@ -251,3 +312,65 @@ def test_saving_unicode_assignments_preserves_trailing_comments():
     assignment = ast.parse(saved).body[0]
     assert isinstance(assignment, ast.Assign)
     assert ast.literal_eval(assignment.value) == {"Moe": "new.txt"}
+
+
+def test_save_as_preserves_source_and_selects_new_file_for_later_saves(tmp_path):
+    original = tmp_path / 'VP_configV1.py'
+    source = "# retained comment\nWORKBOOK_BACKEND = 'offline'\nCUSTOM = 42\n"
+    original.write_text(source)
+    destination = tmp_path / 'alternate.py'
+    gui = ConfigControls('WORKBOOK_BACKEND', 'com')
+    gui.config_path = str(original)
+    gui._is_dirty = True
+    titles = []
+    gui.SetTitle = titles.append
+    assert gui.SaveConfig(str(destination))
+    assert original.read_text() == source
+    assert gui.config_path == str(destination)
+    assert str(destination) in titles[-1]
+    saved = {}
+    exec(destination.read_text(), {}, saved)
+    assert saved['WORKBOOK_BACKEND'] == 'com' and saved['CUSTOM'] == 42
+    gui.controls['WORKBOOK_BACKEND'].SetValue('offline')
+    assert gui.SaveConfig()
+    assert original.read_text() == source
+    assert "WORKBOOK_BACKEND = 'offline'" in destination.read_text()
+
+
+@pytest.mark.parametrize('accepted,failed', [(True, False), (False, False), (True, True)])
+def test_save_as_dialog_success_cancel_and_failure(tmp_path, monkeypatch, accepted, failed):
+    toolkit = VPConfigBoaFrame.OnSaveAsButton.__globals__['wx']
+    original = tmp_path / 'VP_configV1.py'
+    original.write_text("WORKBOOK_BACKEND = 'offline'\n")
+    before = original.read_bytes()
+    destination = tmp_path / ('missing/alternate.py' if failed else 'alternate.py')
+    events = []
+    class Dialog:
+        def __init__(self, parent, title, **options):
+            assert options['defaultDir'] == str(tmp_path)
+            assert options['defaultFile'] == 'VP_configV1.py'
+            assert options['style'] == toolkit.FD_SAVE | toolkit.FD_OVERWRITE_PROMPT
+
+        def ShowModal(self):
+            return toolkit.ID_OK if accepted else 0
+
+        def GetPath(self):
+            return str(destination)
+
+        def Destroy(self):
+            events.append('destroyed')
+    for name, value in dict(FileDialog=Dialog, FD_SAVE=1, FD_OVERWRITE_PROMPT=2,
+                            ID_OK=3, OK=1, ICON_ERROR=2,
+                            MessageBox=lambda *args: events.append('error')).items():
+        monkeypatch.setattr(toolkit, name, value, raising=False)
+    gui = ConfigControls('WORKBOOK_BACKEND', 'com')
+    gui.config_path = str(original)
+    gui._is_dirty = True
+    assert gui.OnSaveAsButton(None) == (accepted and not failed)
+    assert original.read_bytes() == before
+    assert events[-1] == 'destroyed'
+    if accepted and not failed:
+        assert gui.config_path == str(destination) and not gui._is_dirty
+    else:
+        assert gui.config_path == str(original) and gui._is_dirty
+        assert not destination.exists()

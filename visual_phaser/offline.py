@@ -17,7 +17,7 @@ from openpyxl import load_workbook
 from openpyxl.utils import column_index_from_string, get_column_letter
 from openpyxl.utils.cell import coordinate_from_string
 
-from .project import METADATA_SHEET, encode_metadata, validate_xlsx
+from .project import METADATA_SHEET, WorkbookParts, encode_metadata, validate_xlsx
 from .render import chromosome_image, scale_image
 from .workbook import BOUNDARY_SHEET, CANDIDATE_SHEET, apply_boundary_mapping, boundary_rows, candidate_rows
 
@@ -293,8 +293,7 @@ def update_offline(path, project, selected=None, realign=False):
     path = Path(path)
     selected = list(selected or project["chromosomes"])
     notes = read_edits(path, project, selected, realign)
-    with zipfile.ZipFile(path) as archive:
-        parts = {entry.filename: archive.read(entry.filename) for entry in archive.infolist()}
+    parts = WorkbookParts(path)
     sheets = sheet_map(parts)
     styles = ET.fromstring(parts["xl/styles.xml"])
     formats = require_child(styles, q("cellXfs")); alignment_styles = {}
@@ -313,6 +312,7 @@ def update_offline(path, project, selected=None, realign=False):
     drawings = []
     with tempfile.TemporaryDirectory(prefix=".vp-images-", dir=path.parent) as temp:
         for chrom in selected:
+            print("[VP_PROGRESS] Updating Chr%s worksheet and images" % chrom, flush=True)
             data = project["chromosomes"][chrom]
             part = sheets["Chr"+chrom]; root = ET.fromstring(parts[part])
             count = len(data["boundaries"])-1
@@ -401,8 +401,7 @@ def update_offline(path, project, selected=None, realign=False):
     temporary = path.with_name(path.name+"."+uuid4().hex+".tmp")
     try:
         with zipfile.ZipFile(temporary, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-            for name, value in parts.items():
-                archive.writestr(name, value)
+            parts.write(archive)
         validate_xlsx(temporary)
         os.replace(temporary, path)
     finally:

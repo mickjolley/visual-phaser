@@ -11,9 +11,11 @@ Optimized for speed using a Hybrid Multiprocessing + Multithreading Architecture
 
 V1.3.2 skips a sibling or cousin when a chromosome is missing from its DNA file.
 """
+import sys
+if __name__ == "__main__" and "--multiprocessing-fork" not in sys.argv:
+    print("[VP_PROGRESS] Initializing Visual Phaser libraries...", flush=True)
 import numpy as np
 import pandas as pd
-import sys
 from itertools import combinations
 import os
 from PIL import Image, ImageDraw, ImageFont
@@ -27,7 +29,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import multiprocessing
 import threading
-from typing import Any, cast
+from typing import Any, List, Optional, cast
 from openpyxl.cell.cell import Cell
 from openpyxl.drawing.image import Image as XLImage
 
@@ -46,6 +48,8 @@ def _load_runtime_config_module():
     import importlib.util
     from importlib.abc import InspectLoader
     cfg_path = os.path.abspath(override_path)
+    if __name__ == "__main__" and "--multiprocessing-fork" not in sys.argv:
+        print("[VP_PROGRESS] Loading configuration: " + cfg_path, flush=True)
     spec = importlib.util.spec_from_file_location('VP_configV1_runtime', cfg_path)
     if spec is None or not isinstance(spec.loader, InspectLoader):
         raise RuntimeError(f'Could not load config file: {cfg_path}')
@@ -379,28 +383,24 @@ def legacy_classify(al1x, al2x, al1y, al2y, no_call_val):
     res[cond_nc] = 'limegreen' # Treat phased no-calls as limegreen for continuity
     return res
 
-def check_coordinate_consistency(dna_by_individual, sample_size=20000, tolerance=0.01, min_shared=100):
+def check_coordinate_consistency(dna_by_individual, sample_size=20000, tolerance=0.01, min_shared=100,
+                                 warnings: Optional[List[str]] = None, progress=None):
     """
-    Verifies that all loaded individuals use the same genomic coordinate system.
+    Flag widespread coordinate disagreements between shared rsIDs.
 
-    Everything downstream assumes GRCh37: min_map.txt is a build 37 map and
-    chr_lens holds build 37 lengths. Nothing else checks that the input files
-    agree. Because 'position' is part of the pair merge key, two files on
-    different builds carry the same rsIDs at different coordinates, almost
-    nothing joins, and the run reports that the two people share no DNA - with
-    no error anywhere in the output.
+    Rare disagreements alone do not establish a different genome build. Up to
+    the existing 1% tolerance is permitted; those loci cannot join the exact
+    (rsid, chromosome, position) comparison merge. Coordinates are never shifted.
+    Independent GRCh37 metadata/reference-marker validation remains necessary.
 
-    This compares the individuals pairwise on the rsIDs they share. A marker
-    sitting at two different positions in two files means those files are not on
-    a common coordinate system. That conclusion comes purely from the data, so
-    it needs no build-reference table and cannot itself be wrong about a build.
-
-    Returns a list of human-readable problems; empty when the input is consistent.
+    Return blocking problems and optionally collect nonblocking exclusion warnings.
     """
     problems = []
     names = sorted(name for name, dna in dna_by_individual.items() if dna is not None and not dna.empty)
 
     for name_a, name_b in combinations(names, 2):
+        if progress is not None:
+            progress("Checking coordinates: %s / %s" % (name_a, name_b))
         # Duplicate rsIDs would inflate this comparison, so key on first occurrence.
         cols = ['rsid', 'chromosome', 'position']
         dna_a = dna_by_individual[name_a][cols].drop_duplicates(subset=['rsid', 'chromosome'])
@@ -419,19 +419,31 @@ def check_coordinate_consistency(dna_by_individual, sample_size=20000, tolerance
             )
             continue
 
+        if shared.empty:
+            continue
         disagreeing = (shared['position_a'] != shared['position_b'])
-        fraction = disagreeing.mean()
+        count = int(disagreeing.sum())
+        if not count:
+            continue
+        fraction = count / len(shared)
+        example = shared[disagreeing].iloc[0]
+        detail = (
+            f"{name_a} and {name_b} disagree on the position of "
+            f"{count:,} of {len(shared):,} shared sampled markers ({fraction:.3%}) "
+            f"(e.g. {example['rsid']} on chr{example['chromosome']}: "
+            f"{int(example['position_a']):,} vs {int(example['position_b']):,}). "
+        )
         if fraction > tolerance:
-            example = shared[disagreeing].iloc[0]
-            problems.append(
-                f"{name_a} and {name_b} disagree on the position of "
-                f"{fraction:.1%} of the {len(shared):,} markers they share "
-                f"(e.g. {example['rsid']} on chr{example['chromosome']}: "
-                f"{int(example['position_a']):,} vs {int(example['position_b']):,}). "
-                f"These files are on different genome builds. Visual Phaser assumes "
-                f"GRCh37/hg19 throughout; convert them to a common build before "
-                f"comparing, or the comparison will silently report no shared DNA."
-            )
+            problems.append(detail +
+                f"This exceeds the {tolerance:.1%} coordinate-disagreement limit and may indicate "
+                "different genome builds. Visual Phaser requires GRCh37/hg19; verify the "
+                "inputs and convert genuinely different builds before comparing. "
+                "No coordinate conversion is performed automatically.")
+        elif warnings is not None:
+            warnings.append(detail +
+                f"Within the {tolerance:.1%} coordinate-disagreement limit. "
+                "Markers with differing coordinates are excluded from this pair's exact-coordinate "
+                "merge; their positions are not changed. This does not establish a different build.")
 
     return problems
 
@@ -1043,5 +1055,6 @@ def _parse_vcf_file(file_path):
 
 
 if __name__ == "__main__":
+    multiprocessing.freeze_support()
     from visual_phaser.runner import main
     sys.exit(main(_cfg, sys.modules[__name__]))

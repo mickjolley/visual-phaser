@@ -38,7 +38,7 @@ def genetic_position(bp, positions, cms):
     return float(np.interp(bp, positions, cms))
 
 
-def repair(frame, flank, mm_kb):
+def repair(frame, flank, mm_kb, audit=True):
     """Use original observations on symmetric flanks; never repair UNKNOWN."""
     result = frame.copy()
     states, positions = frame["match"].to_numpy(), frame["position"].to_numpy()
@@ -86,7 +86,7 @@ def repair(frame, flank, mm_kb):
             "rule": ("paired-conflicts-FIR-flanks" if i in paired_repairs else
                      "symmetric-FIR-flanks" if updated[i] == "limegreen" else "isolated-mismatch"),
             "reason": "observed flanks within MM_DIST; inference, not observed IBD"}
-           for i in np.flatnonzero(states != updated)]
+           for i in (np.flatnonzero(states != updated) if audit else [])]
     return result, log
 
 

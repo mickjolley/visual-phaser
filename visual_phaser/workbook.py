@@ -57,6 +57,7 @@ def initial_workbook(path, project):
     normal.font = Font(name="Calibri", size=11)
     labels = project.get("kit_labels", {})
     for chrom, data in sorted(project["chromosomes"].items(), key=lambda x: int(x[0])):
+        print("[VP_PROGRESS] Building Chr%s worksheet" % chrom, flush=True)
         ws = wb.create_sheet("Chr" + chrom)
         ws["G1"] = "Position (Mb)" if project.get("scale_on", True) else None
         ws["B1"] = "Layout UNVERIFIED"
@@ -143,6 +144,7 @@ def initial_workbook(path, project):
         metadata.append([chunk])
     with tempfile.TemporaryDirectory(prefix=".vp-images-", dir=Path(path).parent) as temp:
         for chrom, data in project["chromosomes"].items():
+            print("[VP_PROGRESS] Rendering Chr%s images" % chrom, flush=True)
             ws = wb["Chr"+chrom]
             count = len(data["boundaries"])-1
             def add_graphic(png, row):
@@ -161,41 +163,54 @@ def initial_workbook(path, project):
                 image_path = Path(temp) / (chrom + "-" + key + ".png")
                 chromosome_image(track, data["boundaries"], data["offline_column_points"], image_path)
                 add_graphic(image_path, track["row"])
+        print("[VP_PROGRESS] Saving workbook", flush=True)
         wb.save(path)
     wb.close()
     # Assign ownership names only while creating a brand-new workbook. This
     # lets later COM updates preserve any user-added images, including on a
     # workbook initially generated offline.
-    with zipfile.ZipFile(path) as source:
-        parts = {entry.filename: source.read(entry.filename) for entry in source.infolist()}
-    for part in parts:
-        if part.startswith("xl/drawings/drawing") and part.endswith(".xml"):
-            root = ET.fromstring(parts[part])
-            for node in root.iter():
-                if node.tag.endswith("}cNvPr"):
-                    node.set("name", "VP_offline_" + node.get("id", "0"))
-            parts[part] = ET.tostring(root, encoding="utf-8", xml_declaration=True)
-    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as output:
-        for part, content in parts.items():
-            output.writestr(part, content)
+    with tempfile.TemporaryDirectory(prefix=".vp-owned-", dir=Path(path).parent) as temp:
+        owned = Path(temp) / "owned.xlsx"
+        with zipfile.ZipFile(path) as source, zipfile.ZipFile(owned, "w", compression=zipfile.ZIP_DEFLATED) as output:
+            for entry in source.infolist():
+                if entry.filename.startswith("xl/drawings/drawing") and entry.filename.endswith(".xml"):
+                    root = ET.fromstring(source.read(entry))
+                    for node in root.iter():
+                        if node.tag.endswith("}cNvPr"):
+                            node.set("name", "VP_offline_" + node.get("id", "0"))
+                    output.writestr(entry, ET.tostring(root, encoding="utf-8", xml_declaration=True))
+                else:
+                    with source.open(entry) as src, output.open(entry, "w") as dst:
+                        shutil.copyfileobj(src, dst, length=1024*1024)
+        shutil.move(str(owned), str(path))
     validate_xlsx(path)
 
 
 @contextmanager
-def excel_session(path):
+def excel_session(path=None):
     """DispatchEx owns a separate application; never attach to or kill user Excel."""
-    import pythoncom
-    import win32com.client
+    try:
+        import pythoncom
+        import win32com.client
+    except ImportError as error:
+        raise RuntimeError("Excel COM backend requires pywin32 and desktop Microsoft Excel. "
+                           "Select Workbook backend = offline in Algorithm Factors and save to run without Excel.") from error
     pythoncom.CoInitialize()
     app, wb, settings = None, None, {}
     try:
-        app = win32com.client.DispatchEx("Excel.Application")
+        try:
+            app = win32com.client.DispatchEx("Excel.Application")
+        except pythoncom.com_error as error:
+            raise RuntimeError("Excel COM backend could not start Excel.Application: %s. "
+                               "Select Workbook backend = offline in Algorithm Factors and save to run without Excel. "
+                               "The com backend requires desktop Microsoft Excel registered for automation." % error) from error
         for name, value in (("DisplayAlerts", False), ("ScreenUpdating", False), ("EnableEvents", False), ("AutomationSecurity", 3)):
             settings[name] = getattr(app, name)
             setattr(app, name, value)
-        wb = app.Workbooks.Open(str(Path(path).resolve()), UpdateLinks=0, ReadOnly=False)
-        if wb.ReadOnly:
-            raise PermissionError("Excel opened staged workbook read-only")
+        if path is not None:
+            wb = app.Workbooks.Open(str(Path(path).resolve()), UpdateLinks=0, ReadOnly=False)
+            if wb.ReadOnly:
+                raise PermissionError("Excel opened staged workbook read-only")
         yield app, wb
     finally:
         try:
@@ -212,6 +227,15 @@ def excel_session(path):
                     app.Quit()
             finally:
                 pythoncom.CoUninitialize()
+
+
+def check_excel_backend():
+    """Opt-in COM preflight: own and close the probe instance before DNA work."""
+    with excel_session() as (app, _):
+        details = {"version": str(app.Version), "build": str(app.Build)}
+        print("[VP_PROGRESS] Microsoft Excel version %s, build %s" %
+              (details["version"], details["build"]), flush=True)
+        return details
 
 
 def _write_rows(ws, rows):

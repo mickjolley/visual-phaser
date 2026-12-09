@@ -29,9 +29,9 @@ def main():
         seconds = time.perf_counter()-started
         _, peak = tracemalloc.get_traced_memory()
         tracemalloc.stop()
-    print(json.dumps({"seconds": seconds, "peak_python_allocated_bytes": peak,
+    print(json.dumps({"seconds": seconds, "peak_parent_python_allocated_bytes": peak,
                       "fixture": "22 autosomes, 360 markers per kit/chromosome, three sibling pairs",
-                      "scope": "synthetic only; tracemalloc excludes native allocations; not whole-genome capacity certification"}, indent=2))
+                      "scope": "synthetic only; parent Python allocations exclude worker processes and native allocations; not whole-genome capacity certification"}, indent=2))
 
 
 if __name__ == "__main__":

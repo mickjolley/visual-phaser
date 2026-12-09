@@ -5,12 +5,14 @@ import math
 from typing import Sequence, TypeVar
 from PIL import Image, ImageDraw, ImageFont
 from .coordinates import piecewise_x
+from .packed import PackedRows, CompressedRows
+import numpy as np
 
 
 def state_intervals(frame, max_gap_bp=1000000):
     rows = []
-    values = list(zip(frame.position.tolist(), frame["match"].tolist()))
-    for (a, state), (b, next_state) in zip(values, values[1:]):
+    positions, states = frame.position.to_numpy(), frame["match"].to_numpy()
+    for a, b, state, next_state in zip(positions[:-1], positions[1:], states[:-1], states[1:]):
         # Never interpolate through unknown calls or an unobserved long gap.
         if state != "grey" and next_state != "grey" and b-a <= max_gap_bp:
             if rows and rows[-1][1] == a and rows[-1][2] == state:
@@ -26,6 +28,13 @@ Interval = TypeVar("Interval", bound=Sequence)
 class IntervalIndex:
     """Find overlapping intervals without rescanning a whole chromosome per tile."""
     def __init__(self, rows: Sequence[Interval]):
+        if isinstance(rows, CompressedRows):
+            rows = rows.unpack()
+        if isinstance(rows, PackedRows):
+            self.rows = rows
+            self.starts = rows.coordinates[:, 0]
+            self.prefix_ends = np.maximum.accumulate(rows.coordinates[:, 1])
+            return
         self.rows = sorted(rows, key=lambda r: r[0])
         self.starts = [r[0] for r in self.rows]
         self.prefix_ends = list(accumulate((r[1] for r in self.rows), max))

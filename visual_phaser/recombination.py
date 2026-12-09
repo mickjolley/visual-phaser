@@ -6,6 +6,7 @@ import json
 import numpy as np
 
 from .genetics import genetic_position
+from .packed import PackedRows
 
 
 def select_recombination_points(data, siblings, map_bp, map_cm, *, resolution=1,
@@ -26,8 +27,16 @@ def select_recombination_points(data, siblings, map_bp, map_cm, *, resolution=1,
     end = data["axis"]["end"]
     if not tracks or not enabled:
         return [], [0, end]
-    sets = [set(p for p, _ in t["raw_states"]) for t in tracks]
-    positions = np.array(sorted(set.intersection(*sets) if merge_files else set.union(*sets)))
+    positions = None
+    for track in tracks:
+        rows = track["raw_states"]
+        observed = (rows.coordinates[:, 0] if isinstance(rows, PackedRows)
+                    else np.array([p for p, _ in rows]))
+        if positions is None:
+            positions = observed
+        else:
+            positions = (np.intersect1d(positions, observed, assume_unique=True) if merge_files
+                         else np.union1d(positions, observed))
     if len(positions) < 2:
         return [], [0, end]
     sample = positions

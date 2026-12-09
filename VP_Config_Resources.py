@@ -242,6 +242,11 @@ FIELD_DEFINITIONS = {
         'choices': ['offline', 'com'],
         'tooltip': 'Offline creation and updates require no Excel. Select com only to use installed Microsoft Excel for measurement and updates.',
     },
+    'MAX_WORKERS': {
+        'type': 'optional_int', 'label': 'Worker processes (automatic or count)', 'default': None,
+        'min': 1, 'max': 2147483647,
+        'tooltip': 'Automatic uses available hardware threads minus two, with at least one process. Enter a positive count to override. Saved as None for automatic; task count and Windows platform limits still apply.',
+    },
     'TRACK_WIDTH_PT': {
         'type': 'float', 'label': 'Base track width (points)', 'default': 750.0,
         'tooltip': 'Base chromosome track width at resolution 1. Multiplied by RESOLUTION. Example: 750.0',
@@ -296,7 +301,7 @@ FIELD_DEFINITIONS = {
 }
 
 FORK_FIELDS = (
-    'WORKBOOK_BACKEND', 'TRACK_WIDTH_PT', 'GENETICS_PRESET', 'KIT_FILES',
+    'WORKBOOK_BACKEND', 'MAX_WORKERS', 'TRACK_WIDTH_PT', 'GENETICS_PRESET', 'KIT_FILES',
     'VCF_SAMPLES', 'INPUT_BUILD', 'MAP_BUILD', 'BUILD_MARKERS', 'RP_MIN_SNPS',
     'DUPLICATE_POLICY', 'APPEND_POLICY', 'MAX_DISPLAY_GAP_BP',
 )

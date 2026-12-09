@@ -98,16 +98,16 @@ WORKING_DIRECTORY = r'*********'
 MAP_PATH = r'********'
 
 # SIBLINGS to be compared. Make sure that no two files share the same name.
-SIBLINGS = [] # example: ['Moe','Larry','Curly']
+SIBLINGS = ['****','****','****']
 
 # Phased files to be compared to each other.
-PHASED_FILES = [] # example: ['Tom','Dick','Harry']
+PHASED_FILES = ['****','****','****']
 
 # Evil Twin files to be compared to SIBLINGS.
-EVIL_TWINS = [] # example: ['Jill','Jane','John']
+EVIL_TWINS = ['****','****','****']
 
 # COUSINS to be compared with SIBLINGS in a pre-existing file.
-COUSINS = [] # example: ['Neil','Geddy','Alex']
+COUSINS = ['****','****','****']
 
 # Chromosome selected. Leave empty to select all the chromosomes.
 CHROMOSOMES = []
@@ -128,7 +128,7 @@ LINEAR_CHROMOSOME = False
 MERGE_FILES = True
 
 # Display width multiplier only. RP detection uses genomic positions.
-RESOLUTION = 5
+RESOLUTION = 1
 
 # Set AUTO_REC_PNTS to True if calculation of RPs is desired. ARP is not
 # activated in LINEAR_CHROMOSOME mode or when COUSINS is not empty.
@@ -148,15 +148,17 @@ REPAIR_FILES = True
 # Deprecated compatibility field; new layout uses measured points.
 SCALE_FACTOR = 0.1355  # Deprecated GUI compatibility only; unused by fork layout.
 
-# Fork options. Editable on the GUI's Algorithm Factors tab.
+# Fork options. Existing GUI preserves these additional assignments on save.
 # Offline creation, cousin append and realignment work without Excel/COM.
 # Layout uses estimated column dimensions; "com" optionally measures Excel.
 WORKBOOK_BACKEND = 'offline'
+# Spawned comparison processes. Each reads only its current pair/chromosome.
+MAX_WORKERS = None  # Automatic: max(1, hardware threads - 2), capped by task count.
 TRACK_WIDTH_PT = 750.0
-GENETICS_PRESET = 'legacy'  # Original classifier/repair/scanner; 'improved' is opt-in.
+GENETICS_PRESET = 'improved'  # Original classifier/repair/scanner; 'improved' is opt-in.
 KIT_FILES = {}  # Stable kit ID -> filename (relative to FILES_PATH) or full path.
 VCF_SAMPLES = {}  # Kit ID -> explicit VCF sample name for multi-sample files.
-INPUT_BUILD = None  # Set 'GRCh37' only after verifying files without build metadata.
+INPUT_BUILD = 'GRCh37'  # Set 'GRCh37' only after verifying files without build metadata.
 MAP_BUILD = 'GRCh37'  # Verify custom maps independently before changing MAP_PATH.
 BUILD_MARKERS = {}  # Independently verified rsID -> (GRCh37 chromosome, bp).
 RP_MIN_SNPS = 75  # Diagnostic segment-edge support; not the automatic RP grouping tolerance.

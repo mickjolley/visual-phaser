@@ -51,6 +51,41 @@ def _same_person_two_builds(n_snps=500, chromosome=1):
 
 
 class TestCrossBuildComparison:
+    def test_sparse_vendor_coordinate_differences_warn_and_do_not_join(self, vp):
+        first, _ = _same_person_two_builds(n_snps=2000)
+        second = first.copy()
+        second.loc[[0, 5, 10], 'position'] += [1, 2, 3]
+        original = second.copy(deep=True)
+        warnings = []
+        assert not vp.check_coordinate_consistency({'kit-A': first, 'kit-B': second}, warnings=warnings)
+        assert len(warnings) == 1
+        assert '3 of 2,000' in warnings[0] and '0.150%' in warnings[0]
+        assert 'excluded' in warnings[0] and 'not changed' in warnings[0]
+        merged = merge_pair(first, second)
+        assert len(merged) == 1997
+        assert not set(first.loc[[0, 5, 10], 'rsid']) & set(merged['rsid'])
+        assert second.equals(original)
+
+    @pytest.mark.parametrize('changed,blocked', [(10, False), (11, True)])
+    def test_coordinate_tolerance_boundary(self, vp, changed, blocked):
+        first, _ = _same_person_two_builds(n_snps=1000)
+        second = first.copy()
+        second.loc[:changed-1, 'position'] += 1
+        assert bool(vp.check_coordinate_consistency({'kit-A': first, 'kit-B': second})) is blocked
+
+    def test_widespread_one_bp_offset_is_still_blocked(self, vp):
+        first, _ = _same_person_two_builds()
+        second = first.assign(position=first['position'] + 1)
+        problems = vp.check_coordinate_consistency({'kit-A': first, 'kit-B': second})
+        assert problems and '100.000%' in problems[0]
+        assert 'may indicate' in problems[0]
+
+    def test_explicit_zero_tolerance_remains_available(self, vp):
+        first, _ = _same_person_two_builds()
+        second = first.copy()
+        second.loc[0, 'position'] += 1
+        assert vp.check_coordinate_consistency({'kit-A': first, 'kit-B': second}, tolerance=0)
+
     def test_build_mismatch_is_detected_rather_than_silently_dropping_snps(self, vp):
         """
         The same person on two builds must not be reportable as sharing

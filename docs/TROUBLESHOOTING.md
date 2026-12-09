@@ -10,6 +10,14 @@
 - **Assembly not verified:** inspect vendor metadata and trusted build markers;
   never set INPUT_BUILD just to bypass an error. All supported physical bounds
   are GRCh37. Custom maps require independently verified MAP_BUILD.
+- **Rare coordinate differences between vendor files:** disagreement at up to 1%
+  of shared sampled markers produces a warning instead of stopping the run.
+  Differing-coordinate markers are excluded from that pair's exact
+  `(rsid, chromosome, position)` merge; no positions are shifted or converted.
+  The warning appears in Program Output and the run's exported audit JSON.
+  Sparse differences alone do not prove different builds. Disagreement above
+  the limit still blocks the run; independent GRCh37 metadata and reference-marker
+  validation remain active regardless of this tolerance.
 - **Sparse anchor catalog:** two chr1 anchors are pinned from the primary
   [NCBI GEO platform submission](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GPL17913)
   (rs3094315 at 752566; rs3131972 at 752721, build 37.1). BUILD_MARKERS extends
@@ -27,8 +35,9 @@
   All-incomplete duplicates remain UNKNOWN. Genuine conflicting calls fail under
   the default DUPLICATE_POLICY.
   With the explicit `unknown` policy, every observation at the conflicted locus
-  is rejected as UNKNOWN and logged; no genotype is selected. An rsID mapped to
-  conflicting coordinates always fails. No many-to-many marker merge is allowed.
+  is rejected as UNKNOWN and logged; no genotype is selected. Within one input
+  file, an rsID mapped to conflicting coordinates always fails. No many-to-many
+  marker merge is allowed.
 - **VCF rejected:** choose a sample explicitly if there is more than one; every
   row needs sample GT. REF/ALT are not a genotype. Missing, haploid and unsupported
   alleles become UNKNOWN rather than fabricated diploid calls.

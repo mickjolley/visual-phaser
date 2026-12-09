@@ -1,6 +1,6 @@
 ﻿#Boa:Frame:VPConfigBoaFrame
 # -*- coding: utf-8 -*-
-"""Boa-managed configuration editor for VP_configV1.py."""
+"""Boa-managed configuration editor for V1.py."""
 
 import os
 import re
@@ -14,6 +14,7 @@ import threading
 import wx
 from VP_Config_Resources import FIELD_DEFINITIONS, FORK_FIELDS
 from visual_phaser.config_editor import display_fork_value, parse_fork_value, update_assignments
+from visual_phaser.process_control import stop_process_tree
 
 
 TOOLTIPS = {
@@ -123,9 +124,9 @@ def create(parent):
  wxID_VPCONFIGBOAFRAMESCALEFACTORTEXT, wxID_VPCONFIGBOAFRAMESCALEONCOMBO,
  wxID_VPCONFIGBOAFRAMESCALEONLABEL,
  wxID_VPCONFIGBOAFRAMESHOWNOMATCHESCOMBO,
- wxID_VPCONFIGBOAFRAMESHOWNOMATCHESLABEL, 
+ wxID_VPCONFIGBOAFRAMESHOWNOMATCHESLABEL,
  wxID_VPCONFIGBOAFRAMESAVESEGFILESCOMBO,
- wxID_VPCONFIGBOAFRAMESAVESEGFILESLABEL, 
+ wxID_VPCONFIGBOAFRAMESAVESEGFILESLABEL,
  wxID_VPCONFIGBOAFRAMESIBLINGSLABEL,
  wxID_VPCONFIGBOAFRAMESIBLINGSTEXT, wxID_VPCONFIGBOAFRAMESTATICLINE1,
  wxID_VPCONFIGBOAFRAMESTATUSBAR, wxID_VPCONFIGBOAFRAMETITLETEXT,
@@ -137,8 +138,8 @@ def create(parent):
 
 
 [wxID_VPCONFIGBOAFRAMEEXITITEM, wxID_VPCONFIGBOAFRAMELOADITEM,
- wxID_VPCONFIGBOAFRAMESAVEITEM,
-] = [wx.NewIdRef() for _init_coll_fileMenu_Items in range(3)]
+ wxID_VPCONFIGBOAFRAMESAVEITEM, wxID_VPCONFIGBOAFRAMESAVEASITEM,
+] = [wx.NewIdRef() for _init_coll_fileMenu_Items in range(4)]
 
 [wxID_VPCONFIGBOAFRAMEABOUTITEM, wxID_VPCONFIGBOAFRAMEDOCUMENTATIONITEM,
 ] = [wx.NewIdRef() for _init_coll_helpMenu_Items in range(2)]
@@ -203,7 +204,7 @@ class VPConfigBoaFrame(wx.Frame):
         parent.Add(self.mmDistSpin, 0, border=5, flag=wx.ALL)
         parent.Add(self.scaleFactorLabel, 0, border=5,
               flag=int(wx.ALIGN_CENTER_VERTICAL) | int(wx.ALL))
-        parent.Add(self.scaleFactorText, 0, border=5, flag=wx.ALL | wx.EXPAND)
+        parent.Add(self.scaleFactorText, 0, border=5, flag=wx.ALL)
 
     def _init_coll_boolGridSizer_Items(self, parent):
         # generated method, don't edit
@@ -253,6 +254,7 @@ class VPConfigBoaFrame(wx.Frame):
 
         parent.Add(self.loadButton, 0, border=0, flag=0)
         parent.Add(self.saveButton, 0, border=8, flag=wx.LEFT)
+        parent.Add(self.saveAsButton, 0, border=8, flag=wx.LEFT)
         parent.Add(self.resetButton, 0, border=8, flag=wx.LEFT)
         parent.Add(self.actionsSpacerPanel, 1, border=0, flag=wx.EXPAND)
         parent.Add(self.runButton, 0, border=0, flag=wx.RIGHT)
@@ -304,6 +306,8 @@ class VPConfigBoaFrame(wx.Frame):
               id=wxID_VPCONFIGBOAFRAMELOADITEM, item='&Load Config\tCtrl+O')
         parent.Append(helpString='Save configuration file',
               id=wxID_VPCONFIGBOAFRAMESAVEITEM, item='&Save Config\tCtrl+S')
+        parent.Append(helpString='Save configuration to a different file',
+              id=wxID_VPCONFIGBOAFRAMESAVEASITEM, item='Save Config &As...\tCtrl+Shift+S')
         parent.AppendSeparator()
         parent.Append(helpString='Exit application',
               id=wxID_VPCONFIGBOAFRAMEEXITITEM, item='E&xit')
@@ -447,6 +451,8 @@ class VPConfigBoaFrame(wx.Frame):
               id=wxID_VPCONFIGBOAFRAMELOADITEM)
         self.Bind(wx.EVT_MENU, self.OnSaveConfigMenu,
               id=wxID_VPCONFIGBOAFRAMESAVEITEM)
+        self.Bind(wx.EVT_MENU, self.OnSaveAsButton,
+              id=wxID_VPCONFIGBOAFRAMESAVEASITEM)
         self.Bind(wx.EVT_MENU, self.OnExitMenu,
               id=wxID_VPCONFIGBOAFRAMEEXITITEM)
         self.Bind(wx.EVT_MENU, self.OnDocumentationMenu,
@@ -778,7 +784,7 @@ class VPConfigBoaFrame(wx.Frame):
 
         self.scaleFactorText = wx.TextCtrl(id=wxID_VPCONFIGBOAFRAMESCALEFACTORTEXT,
               name='scaleFactorText', parent=self.numericPanel,
-              pos=wx.Point(130, 292), size=wx.Size(120, 21), style=0,
+              pos=wx.Point(130, 292), size=wx.Size(100, 21), style=0,
               value='0.1355')
 
         self.excelFileNameLabel = wx.StaticText(label='EXCEL_FILE_NAME',
@@ -849,6 +855,9 @@ class VPConfigBoaFrame(wx.Frame):
         self.saveButton.Bind(wx.EVT_BUTTON, self.OnSaveButton,
               id=wxID_VPCONFIGBOAFRAMESAVEBUTTON)
 
+        self.saveAsButton = wx.Button(self, label='Save As...')
+        self.saveAsButton.Bind(wx.EVT_BUTTON, self.OnSaveAsButton)
+
         self.resetButton = wx.Button(id=wxID_VPCONFIGBOAFRAMERESETBUTTON,
               label='Reload Defaults', name='resetButton', parent=self,
               pos=wx.Point(244, 571), size=wx.Size(110, 23), style=0)
@@ -868,10 +877,12 @@ class VPConfigBoaFrame(wx.Frame):
               id=wxID_VPCONFIGBOAFRAMERUNBUTTON)
 
         self.closeButton = wx.Button(id=wxID_VPCONFIGBOAFRAMECLOSEBUTTON,
-              label='Close', name='closeButton', parent=self, pos=wx.Point(637,
+              label='Stop', name='closeButton', parent=self, pos=wx.Point(637,
               571), size=wx.Size(110, 23), style=0)
         self.closeButton.SetBackgroundColour(wx.Colour(255, 0, 0))
-        self.closeButton.Bind(wx.EVT_BUTTON, self.OnCloseButton,
+        self.closeButton.SetToolTip('Stop the running analysis and its worker processes.')
+        self.closeButton.Enable(False)
+        self.closeButton.Bind(wx.EVT_BUTTON, self.OnStopButton,
               id=wxID_VPCONFIGBOAFRAMECLOSEBUTTON)
 
         self._init_coll_configBook_Pages(self.configBook)
@@ -893,6 +904,8 @@ class VPConfigBoaFrame(wx.Frame):
         self.controls.update(self.fork_controls)
         self._loading_controls = False
         self._is_dirty = False
+        self._run_process = None
+        self._stopping_process = None
         self._apply_tooltips()
         self._bind_dirty_events()
         self.Centre(wx.BOTH)
@@ -900,6 +913,7 @@ class VPConfigBoaFrame(wx.Frame):
 
     def _init_fork_algorithm_controls(self):
         self.fork_controls = {}
+        field_width = self.mmDistSpin.GetSize().width
         for name in FORK_FIELDS:
             definition = FIELD_DEFINITIONS[name]
             label = wx.StaticText(self.numericPanel, label=definition['label'])
@@ -916,10 +930,12 @@ class VPConfigBoaFrame(wx.Frame):
                                       style=wx.TE_MULTILINE if kind == 'mapping' else 0)
                 if kind == 'mapping':
                     control.SetMinSize(wx.Size(280, 75))
+            if kind != 'mapping':
+                control.SetInitialSize(wx.Size(field_width, -1))
             control.SetToolTip(name + '\n' + definition['tooltip'])
             self._populate_control(name, control, definition['default'])
             self.numericGridSizer.Add(label, 0, wx.ALL | wx.ALIGN_CENTER_VERTICAL, 5)
-            self.numericGridSizer.Add(control, 0, wx.ALL | wx.EXPAND, 5)
+            self.numericGridSizer.Add(control, 0, wx.ALL | (wx.EXPAND if kind == 'mapping' else 0), 5)
             self.fork_controls[name] = control
         self.numericPanel.Layout()
         self.numericPanel.FitInside()
@@ -1116,6 +1132,9 @@ class VPConfigBoaFrame(wx.Frame):
 
     def LoadConfig(self):
         try:
+            self.config_path = os.path.abspath(self.config_path)
+            if hasattr(self, 'SetTitle'):
+                self.SetTitle('Visual Phaser Configuration Editor - ' + self.config_path)
             if not os.path.exists(self.config_path):
                 self._set_status('No configuration file found')
                 return
@@ -1144,13 +1163,13 @@ class VPConfigBoaFrame(wx.Frame):
             elif missing_settings:
                 self._set_status('Missing settings loaded from defaults; save configuration before running')
             else:
-                self._set_status('Configuration loaded successfully')
+                self._set_status('Configuration loaded: ' + self.config_path)
         except Exception as error:
             self._loading_controls = False
             self._is_dirty = True
             self._set_status('Error loading configuration: %s' % error)
 
-    def SaveConfig(self):
+    def SaveConfig(self, path=None):
         try:
             if not self._validate_comma_only_fields():
                 return False
@@ -1160,12 +1179,16 @@ class VPConfigBoaFrame(wx.Frame):
 
             updated_lines = self._update_config_lines(lines)
 
-            with open(self.config_path, 'w') as config_file:
+            destination = os.path.abspath(path or self.config_path)
+            with open(destination, 'w') as config_file:
                 config_file.writelines(updated_lines)
 
+            self.config_path = destination
+            if hasattr(self, 'SetTitle'):
+                self.SetTitle('Visual Phaser Configuration Editor - ' + self.config_path)
             self._is_dirty = False
-            self._set_status('Configuration saved')
-            self._show_timed_message('Configuration saved successfully.')
+            self._set_status('Configuration saved: ' + os.path.abspath(self.config_path))
+            self._show_timed_message('Configuration saved successfully.\n' + os.path.abspath(self.config_path))
             return True
         except Exception as error:
             wx.MessageBox('Error saving configuration: %s' % error, 'Error',
@@ -1235,53 +1258,105 @@ class VPConfigBoaFrame(wx.Frame):
     def OnSaveButton(self, event):
         self.SaveConfig()
 
+    def OnSaveAsButton(self, event):
+        dialog = wx.FileDialog(self, 'Save Configuration As',
+              defaultDir=os.path.dirname(os.path.abspath(self.config_path)),
+              defaultFile=os.path.basename(self.config_path),
+              wildcard='Python files (*.py)|*.py',
+              style=wx.FD_SAVE | wx.FD_OVERWRITE_PROMPT)
+        try:
+            if dialog.ShowModal() != wx.ID_OK:
+                return False
+            path = dialog.GetPath()
+            if not os.path.splitext(path)[1]:
+                path += '.py'
+            return self.SaveConfig(path)
+        finally:
+            dialog.Destroy()
+
     def OnResetButton(self, event):
             self._load_defaults_from_field_definitions()
 
     def OnClearProgramOutputButton(self, event):
         self.programOutputText.SetValue('')
 
-    def OnCloseButton(self, event):
-        self.Close(True)
+    def OnStopButton(self, event):
+        process = self._run_process
+        if process is None or self._stopping_process is not None:
+            return
+        self._stopping_process = process
+        self.closeButton.Enable(False)
+        self._set_status('Stopping run and worker processes...')
+        threading.Thread(target=self._stop_running_process, args=(process,), daemon=True).start()
+
+    def _stop_running_process(self, process):
+        error = None
+        try:
+            stop_process_tree(process)
+        except Exception as exc:
+            error = str(exc)
+        wx.CallAfter(self._finish_stop, process, error)
+
+    def _finish_stop(self, process, error):
+        if self._run_process is not process:
+            return
+        self._stopping_process = None
+        if error:
+            self.closeButton.Enable(True)
+            self._set_status('Could not stop run: ' + error)
+            self.programOutputText.AppendText('\n[Stop error] ' + error + '\n')
+            return
+        self._run_process = None
+        self.runButton.Enable(True)
+        self.closeButton.Enable(False)
+        self._set_status('Run stopped')
+        self.programOutputText.AppendText('\n[VP_STOPPED] Run and worker processes stopped.\n')
+
+    def _finish_run(self, process, script_name, return_code, input_errors, stream_error=None):
+        # Stopping owns completion during cancellation. Ignore queued callbacks
+        # from an old run if the user has already started a new one.
+        if self._run_process is not process or self._stopping_process is process:
+            return
+        if process.poll() is None:
+            self._set_status('Output monitoring failed; use Stop to stop the run')
+            return
+        self._run_process = None
+        self.runButton.Enable(True)
+        self.closeButton.Enable(False)
+        self._set_status('Finished %s (exit code %s)' % (script_name, return_code))
+        if stream_error:
+            self.programOutputText.AppendText('\n[Output stream error] %s\n' % stream_error)
+        if input_errors:
+            cleaned = [line.replace('[VP_INPUT_ERROR]', '').strip() for line in input_errors]
+            message = ('Visual Phaser could not load usable data for one or more SIBLINGS.\n\n'
+                       + '\n'.join(cleaned)
+                       + '\n\nNote: names are case-sensitive and must match DNA filenames exactly.')
+            wx.MessageBox(message, 'Input Data Error', wx.OK | wx.ICON_ERROR)
+        elif return_code != 0:
+            wx.MessageBox('Visual Phaser exited with code %s.\nCheck Program Output for details.' % return_code,
+                          'Run Error', wx.OK | wx.ICON_ERROR)
 
     def _stream_process_output(self, process, script_name):
+        input_errors, stream_error = [], None
         try:
-            input_errors = []
             for line in iter(process.stdout.readline, ''):
                 wx.CallAfter(self.programOutputText.AppendText, line)
                 if '[VP_INPUT_ERROR]' in line:
-                              input_errors.append(line.strip())
-
-            process.stdout.close()
-            return_code = process.wait()
-            wx.CallAfter(
-                self._set_status,
-                'Finished %s (exit code %s)' % (script_name, return_code)
-            )
-
-            if input_errors:
-                cleaned = [line.replace('[VP_INPUT_ERROR]', '').strip() for line in input_errors]
-                message = (
-                      'Visual Phaser could not load usable data for one or more SIBLINGS.\n\n'
-                      + '\n'.join(cleaned)
-                      + '\n\nNote: names are case-sensitive and must match DNA filenames exactly.'
-                )
-                wx.CallAfter(wx.MessageBox, message, 'Input Data Error', wx.OK | wx.ICON_ERROR)
-            elif return_code != 0:
-                wx.CallAfter(
-                      wx.MessageBox,
-                      'Visual Phaser exited with code %s.\nCheck Program Output for details.' % return_code,
-                      'Run Error',
-                      wx.OK | wx.ICON_ERROR,
-                )
+                    input_errors.append(line.strip())
         except Exception as error:
-            wx.CallAfter(
-                self.programOutputText.AppendText,
-                '\n[Output stream error] %s\n' % error,
-            )
-            wx.CallAfter(self._set_status, 'Run failed: %s' % error)
+            stream_error = str(error)
+        finally:
+            process.stdout.close()
+        try:
+            return_code = process.wait()
+        except Exception as error:
+            stream_error = str(error)
+            return_code = process.poll()
+        wx.CallAfter(self._finish_run, process, script_name, return_code, input_errors, stream_error)
 
     def OnRunButton(self, event):
+        if self._run_process is not None:
+            return
         if self._is_dirty:
             wx.MessageBox(
                   'Configuration has unsaved changes. Click "Save Configuration" before running.',
@@ -1344,6 +1419,8 @@ class VPConfigBoaFrame(wx.Frame):
             }
             if platform.system().lower() == 'windows':
                 popen_kwargs['creationflags'] = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+            else:
+                popen_kwargs['start_new_session'] = True
             if runtime_config_path and os.path.exists(runtime_config_path):
                 env = os.environ.copy()
                 env['VP_CONFIG_PATH'] = runtime_config_path
@@ -1351,15 +1428,22 @@ class VPConfigBoaFrame(wx.Frame):
             self._run_process = subprocess.Popen(
                   launch_cmd,
                   **popen_kwargs)
+            self.runButton.Enable(False)
+            self.closeButton.Enable(True)
+            self._set_status('Running %s' % os.path.basename(target_script))
             output_thread = threading.Thread(target=self._stream_process_output,
                   args=(self._run_process, os.path.basename(target_script)),
                   daemon=True)
             output_thread.start()
-            self._set_status('Running %s' % os.path.basename(target_script))
         except Exception as error:
             wx.MessageBox('Error launching script: %s' % error,
                   'Run Error', wx.OK | wx.ICON_ERROR)
             self._set_status('Run failed: %s' % error)
+            if self._run_process is not None:
+                self.OnStopButton(None)
+            else:
+                self.runButton.Enable(True)
+                self.closeButton.Enable(False)
 
 
 class VPConfigBoaApp(wx.App):

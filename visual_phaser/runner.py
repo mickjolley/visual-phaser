@@ -8,6 +8,7 @@ from typing import Any
 import shutil
 import sys
 import time
+import os
 from uuid import uuid4
 
 import pandas as pd
@@ -21,8 +22,10 @@ from .ingestion import load_kit, merge_pair, sha256
 from .project import output_transaction, read_metadata, validate_xlsx
 from .render import state_intervals
 from .recombination import select_recombination_points
-from .workbook import initial_workbook, update_com
+from .workbook import initial_workbook, update_com, check_excel_backend
 from .offline import update_offline
+from .packed import PackedRows, write_json
+from .parallel import comparison_pool, comparison_sequence
 
 BUNDLED_MAP_HASH = "dca74d57b790302cd628e20b7c98ffecf0e6fda7a4094409e45ca600ef1d5f96"
 
@@ -30,6 +33,22 @@ BUNDLED_MAP_HASH = "dca74d57b790302cd628e20b7c98ffecf0e6fda7a4094409e45ca600ef1d
 def setting(cfg: object, key: str, default: Any = None) -> Any:
     """Read a dynamically typed setting from the user's Python configuration."""
     return getattr(cfg, key, default)
+
+
+def progress(message):
+    print("[VP_PROGRESS] " + message, flush=True)
+
+
+def worker_count(cfg, task_count):
+    requested = setting(cfg, "MAX_WORKERS", None)
+    if requested is None:
+        requested = max(1, (os.cpu_count() or 1)-2)
+    if isinstance(requested, bool) or not isinstance(requested, int) or requested < 1:
+        raise ValueError("MAX_WORKERS must be None (automatic) or a positive integer")
+    if sys.platform == "win32":
+        # CPython's ProcessPoolExecutor reserves two of Windows' 63 wait handles.
+        requested = min(requested, 61)
+    return min(requested, task_count)
 
 
 def export_run(stage, name, project, run):
@@ -48,7 +67,11 @@ def export_run(stage, name, project, run):
     painter.columns = ["Chr", "Start Position", "End Position", "cM", "SNPs", "Match"]
     painter.to_csv(stage / (prefix + "_dnapainter.csv"), index=False)
     payload = dict(run, project_id=project["id"], assembly="GRCh37", segment_rows=rows)
-    (stage / (prefix + "_segments.json")).write_text(json.dumps(payload, indent=2, allow_nan=False), encoding="utf-8")
+    if run["mode"] == "cousins":
+        payload["comparisons"] = [{k: v for k, v in result.items() if k != "states"}
+                                  for result in run["comparisons"]]
+    with (stage / (prefix + "_segments.json")).open("w", encoding="utf-8") as stream:
+        write_json(stream, payload)
     export_manifest(stage, name, project)
 
 
@@ -62,10 +85,13 @@ def export_manifest(stage, name, project):
 
 
 def compare_pair(pair, chrom, dna, cfg, map_bp, map_cm, engine):
+    graphics_only = bool(setting(cfg, "_GRAPHICS_ONLY", False))
     frame, status = merge_pair(dna[pair[0]], dna[pair[1]], chrom)
     result = {"pair": list(pair), "pair_id": pair_id(pair), "label": "-".join(pair),
               "chromosome": chrom, "status": status, "overlap": len(frame),
               "segments": [], "repair_log": [], "candidates": [], "states": []}
+    if graphics_only:
+        result["graphics_only"] = True
     if frame.empty:
         return result
     alleles = tuple(frame[k].to_numpy() for k in ("allele1_1", "allele2_1", "allele1_2", "allele2_2"))
@@ -74,17 +100,18 @@ def compare_pair(pair, chrom, dna, cfg, map_bp, map_cm, engine):
         raise ValueError("GENETICS_PRESET must be improved or legacy")
     a, b, c, d = alleles
     frame["match"] = (engine.legacy_classify if preset == "legacy" else classify)(a, b, c, d, setting(cfg, "NO_CALL", "X"))
-    result["raw_states"] = [[int(p), str(s)] for p, s in zip(frame.position, frame["match"])]
+    if not graphics_only:
+        result["raw_states"] = PackedRows.markers(frame.position.to_numpy(), frame["match"].to_numpy())
     if setting(cfg, "REPAIR_FILES", True):
         if preset == "legacy":
-            before = frame["match"].to_numpy(copy=True)
+            before = frame["match"].to_numpy(copy=True) if not graphics_only else None
             frame = engine.legacy_repair(frame, setting(cfg, "FIR_SNP_MIN", 75), setting(cfg, "MM_DIST", 1000))
             after, positions = frame["match"].to_numpy(), frame.position.to_numpy()
             result["repair_log"] = [{"bp": int(positions[i]), "before": str(before[i]),
                                      "after": str(after[i]), "rule": "legacy", "reason": "upstream compatibility"}
-                                    for i in np.flatnonzero(before != after)]
+                                    for i in (np.flatnonzero(before != after) if not graphics_only else [])]
         else:
-            frame, result["repair_log"] = repair(frame, setting(cfg, "FIR_SNP_MIN", 75), setting(cfg, "MM_DIST", 1000))
+            frame, result["repair_log"] = repair(frame, setting(cfg, "FIR_SNP_MIN", 75), setting(cfg, "MM_DIST", 1000), audit=not graphics_only)
     prefix = "X_" if chrom == 23 else ""
     hir_cut = setting(cfg, prefix+"HIR_CUTOFF", 15 if chrom == 23 else 7)
     fir_cut = setting(cfg, prefix+"FIR_CUTOFF", 15 if chrom == 23 else 1)
@@ -107,13 +134,19 @@ def compare_pair(pair, chrom, dna, cfg, map_bp, map_cm, engine):
     observed = int((frame["match"] != "grey").sum())
     result["status"] = ("INSUFFICIENT_OVERLAP" if observed <= setting(cfg, "HIR_SNP_MIN", 200)
                         else "OK" if not hir.empty or not fir.empty else "NO_REPORTED_SEGMENT")
-    result["segments"] = evidence
+    result["segments"] = ([{key: segment[key] for key in
+                            ("type", "chromosome", "start", "end", "snps", "cm", "reported")}
+                           for segment in evidence if segment["reported"]]
+                          if graphics_only else evidence)
     result["display"] = bool(setting(cfg, "SHOW_NO_MATCHES", True) or any(s["reported"] for s in evidence))
     for entry in result["repair_log"]:
         entry.update(pair_id=result["pair_id"], chromosome=chrom)
-    result["states"] = state_intervals(frame, setting(cfg, "MAX_DISPLAY_GAP_BP", 1000000))
-    result["candidates"] = segment_candidates(frame, evidence, pair, chrom, map_bp, map_cm,
-                                               setting(cfg, "RP_MIN_SNPS", 75))
+    result["states"] = PackedRows.intervals(state_intervals(frame, setting(cfg, "MAX_DISPLAY_GAP_BP", 1000000)))
+    if graphics_only:
+        result["states"] = result["states"].compressed()
+    else:
+        result["candidates"] = segment_candidates(frame, evidence, pair, chrom, map_bp, map_cm,
+                                                   setting(cfg, "RP_MIN_SNPS", 75))
     result["observed_snps"] = observed
     return result
 
@@ -128,8 +161,13 @@ def run(cfg, engine, realign=None):
     backend = setting(cfg, "WORKBOOK_BACKEND", "offline")
     if backend not in ("offline", "com"):
         raise ValueError("WORKBOOK_BACKEND must be offline or com")
+    progress("Preparing %s (%s workbook backend)" % (target.name, backend))
+    if backend == "com":
+        progress("Checking Microsoft Excel automation before loading DNA...")
+        check_excel_backend()
     update = update_com if backend == "com" else update_offline
     if realign is not None:
+        progress("Reading workbook metadata for realignment...")
         project = read_metadata(target)
         selected = list(project["chromosomes"]) if realign == "all" else [str(int(realign))]
         if any(c not in project["chromosomes"] for c in selected):
@@ -142,6 +180,7 @@ def run(cfg, engine, realign=None):
         return
     cousins = list(setting(cfg, "COUSINS", []))
     if cousins:
+        progress("Reading sibling reference metadata...")
         project = read_metadata(target)
         siblings = project["siblings"]
     else:
@@ -167,7 +206,9 @@ def run(cfg, engine, realign=None):
         raise ValueError("Configure at least one comparison pair")
     ids = sorted(set(s for pair in pairs for s in pair))
     dna, kit_meta, paths = {}, {}, set()
-    for kit in ids:
+    for index, kit in enumerate(ids, 1):
+        progress("Loading DNA kit %s/%s: %s" % (index, len(ids), kit))
+        load_started = time.perf_counter()
         explicit = setting(cfg, "KIT_FILES", {}).get(kit)
         from .ingestion import resolve_file
         resolved = resolve_file(kit, cfg.FILES_PATH, explicit).resolve()
@@ -181,10 +222,17 @@ def run(cfg, engine, realign=None):
         if any((frame.loc[frame.chromosome == c, "position"] > GRCH37_LENGTHS[c-1]).any() for c in range(1, 24)):
             raise ValueError("Kit contains coordinates outside GRCh37 bounds")
         dna[kit], kit_meta[kit] = frame, meta
-    problems = engine.check_coordinate_consistency(dna, min_shared=0, tolerance=0)
+        progress("Loaded %s: %s markers (%.1f seconds)" % (kit, format(len(frame), ","), time.perf_counter()-load_started))
+    del frame
+    coordinate_warnings = []
+    progress("Checking coordinate consistency across %s DNA kits..." % len(ids))
+    problems = engine.check_coordinate_consistency(dna, min_shared=0, warnings=coordinate_warnings, progress=progress)
     if problems:
-        raise ValueError("; ".join(problems))
+        raise ValueError("\n".join(problems))
+    for warning in coordinate_warnings:
+        print("[VP_WARNING] " + warning, flush=True)
     map_file = Path(cfg.MAP_PATH) / "min_map.txt"
+    progress("Loading and validating genetic map...")
     map_hash = sha256(map_file)
     if map_hash != BUNDLED_MAP_HASH and setting(cfg, "MAP_BUILD", None) != "GRCh37":
         raise ValueError("Custom map requires explicitly verified MAP_BUILD='GRCh37'")
@@ -219,58 +267,69 @@ def run(cfg, engine, realign=None):
     parameters["GENETICS_PRESET"] = setting(cfg, "GENETICS_PRESET", "legacy")
     parameters["ARP_TOLERANCE_UNITS"] = "kb"
     run = {"id": uuid4().hex[:12], "mode": "cousins" if cousins else "siblings", "parameters": parameters,
-           "map_sha256": map_hash, "comparisons": [], "warnings": [], "version": __version__}
+           "map_sha256": map_hash, "comparisons": [], "warnings": list(coordinate_warnings), "version": __version__}
     for kit, meta in kit_meta.items():
         if not meta["build"]["verified_markers"]:
             run["warnings"].append("%s: assembly based on metadata/explicit declaration; zero independently verified build markers" % kit)
     if phased or twins or 23 in selected:
         run["warnings"].append("Diploid IBS only; phased/evil-twin no-calls UNKNOWN in improved preset. X sex/PAR/ploidy not modeled; no parental naming.")
-    for chrom in selected:
-        data = project["chromosomes"].get(str(chrom))
-        if data is None:
-            data = {"axis": asdict(Axis(chrom, GRCH37_LENGTHS[chrom-1])), "tracks": {},
-                    "candidates": [], "boundaries": [], "boundary_ids": [], "layout_verified": False}
-            data["track_width_pt"] = project["track_width_pt"] * (GRCH37_LENGTHS[chrom-1]/GRCH37_LENGTHS[0] if setting(cfg, "CHROM_TRUE_SIZE", False) else 1.)
-        group = map_table[map_table.Chromosome == chrom]
-        bp, cm = group.Position.to_numpy(), group.cM.to_numpy()
-        if group.empty:
-            run["warnings"].append("Chr%s: no map coverage; genetic lengths unknown" % chrom)
-        for pair in pairs:
-            result = compare_pair(pair, chrom, dna, cfg, bp, cm, engine)
-            key = pair_id(pair)
-            fingerprint = hashlib.sha256(json.dumps([sorted((s, kit_meta[s]["sha256"]) for s in pair), parameters], sort_keys=True).encode()).hexdigest()
-            old = data["tracks"].get(key)
-            if old and old["fingerprint"] == fingerprint:
-                result["status"] = "ALREADY_IMPORTED"
+    workers = worker_count(cfg, len(pairs)*len(selected))
+    # Preserve compare_pair's defaults when a custom config omits a setting.
+    worker_parameters = {key: getattr(cfg, key) for key in parameters if hasattr(cfg, key)}
+    worker_parameters["_GRAPHICS_ONLY"] = bool(cousins)
+    run["worker_count"] = workers
+    print("[VP_PROGRESS] Starting %s comparison worker processes" % workers, flush=True)
+    with comparison_pool(dna, selected, engine, workers) as (pool, input_folder, kit_indices):
+        results = comparison_sequence(pool, input_folder, kit_indices, pairs, selected,
+                                      worker_parameters, map_table, workers)
+        for chrom in selected:
+            data = project["chromosomes"].get(str(chrom))
+            if data is None:
+                data = {"axis": asdict(Axis(chrom, GRCH37_LENGTHS[chrom-1])), "tracks": {},
+                        "candidates": [], "boundaries": [], "boundary_ids": [], "layout_verified": False}
+                data["track_width_pt"] = project["track_width_pt"] * (GRCH37_LENGTHS[chrom-1]/GRCH37_LENGTHS[0] if setting(cfg, "CHROM_TRUE_SIZE", False) else 1.)
+            group = map_table[map_table.Chromosome == chrom]
+            bp, cm = group.Position.to_numpy(), group.cM.to_numpy()
+            if group.empty:
+                run["warnings"].append("Chr%s: no map coverage; genetic lengths unknown" % chrom)
+            for _ in pairs:
+                result = next(results)
+                pair = tuple(result["pair"])
+                key = pair_id(pair)
+                fingerprint = hashlib.sha256(json.dumps([sorted((s, kit_meta[s]["sha256"]) for s in pair), parameters], sort_keys=True).encode()).hexdigest()
+                old = data["tracks"].get(key)
+                if old and old["fingerprint"] == fingerprint:
+                    result["status"] = "ALREADY_IMPORTED"
+                    run["comparisons"].append(result)
+                    continue
+                if old and setting(cfg, "APPEND_POLICY", "reject") != "replace":
+                    raise ValueError("Changed pair already imported; set APPEND_POLICY='replace' explicitly")
+                result["row"] = old["row"] if old else (None if cousins else max([t["row"] for t in data["tracks"].values()] + [1])+2)
+                result["fingerprint"], result["run_id"] = fingerprint, run["id"]
+                data["tracks"][key] = result
                 run["comparisons"].append(result)
-                continue
-            if old and setting(cfg, "APPEND_POLICY", "reject") != "replace":
-                raise ValueError("Changed pair already imported; set APPEND_POLICY='replace' explicitly")
-            result["row"] = old["row"] if old else (None if cousins else max([t["row"] for t in data["tracks"].values()] + [1])+2)
-            result["fingerprint"], result["run_id"] = fingerprint, run["id"]
-            data["tracks"][key] = result
-            run["comparisons"].append(result)
-            if not cousins and pair[0] in siblings and pair[1] in siblings:
-                data["candidates"].extend(result["candidates"])
-            print("Chr%s %s: %s (%s overlapping markers)" % (chrom, result["label"], result["status"], result["overlap"]), flush=True)
-        if not cousins:
-            data["candidates"], boundaries = select_recombination_points(
-                data, siblings, bp, cm, resolution=parameters["RESOLUTION"],
-                tolerance=parameters["ARP_TOLERANCE"], merge_files=parameters["MERGE_FILES"],
-                true_size=parameters["CHROM_TRUE_SIZE"], assign=project.get("auto_rp_assign", True),
-                enabled=setting(cfg, "AUTO_REC_PNTS", True))
-            data["rp_selection"] = "upstream-filtered-bars"
-            data["rp_tolerance"] = parameters["ARP_TOLERANCE"]
-            data["rp_tolerance_units"] = "kb"
-            data["boundaries"] = boundaries
-            if len(boundaries) > 16377:
-                raise ValueError("Candidate count exceeds Excel columns; review without pixel suppression")
-            data["boundary_ids"] = [hashlib.sha256((str(chrom)+":"+str(b)).encode()).hexdigest()[:16] for b in data["boundaries"]]
-            data["manual_start"] = max([t["row"] for t in data["tracks"].values()] + [3])+4
-        project["chromosomes"][str(chrom)] = data
+                if not cousins and pair[0] in siblings and pair[1] in siblings:
+                    data["candidates"].extend(result["candidates"])
+                print("Chr%s %s: %s (%s overlapping markers)" % (chrom, result["label"], result["status"], result["overlap"]), flush=True)
+            if not cousins:
+                data["candidates"], boundaries = select_recombination_points(
+                    data, siblings, bp, cm, resolution=parameters["RESOLUTION"],
+                    tolerance=parameters["ARP_TOLERANCE"], merge_files=parameters["MERGE_FILES"],
+                    true_size=parameters["CHROM_TRUE_SIZE"], assign=project.get("auto_rp_assign", True),
+                    enabled=setting(cfg, "AUTO_REC_PNTS", True))
+                data["rp_selection"] = "upstream-filtered-bars"
+                data["rp_tolerance"] = parameters["ARP_TOLERANCE"]
+                data["rp_tolerance_units"] = "kb"
+                data["boundaries"] = boundaries
+                if len(boundaries) > 16377:
+                    raise ValueError("Candidate count exceeds Excel columns; review without pixel suppression")
+                data["boundary_ids"] = [hashlib.sha256((str(chrom)+":"+str(b)).encode()).hexdigest()[:16] for b in data["boundaries"]]
+                data["manual_start"] = max([t["row"] for t in data["tracks"].values()] + [3])+4
+            project["chromosomes"][str(chrom)] = data
     run["elapsed_seconds"] = time.perf_counter()-started
     project["runs"].append({"id": run["id"], "mode": run["mode"], "chromosomes": selected,
                             "statuses": [{"pair_id": c["pair_id"], "chromosome": c["chromosome"], "status": c["status"]} for c in run["comparisons"]]})
+    print("[VP_PROGRESS] Comparisons complete; building workbook", flush=True)
     with output_transaction(directory) as stage:
         staged = stage / target.name
         if cousins:
@@ -280,8 +339,10 @@ def run(cfg, engine, realign=None):
             initial_workbook(staged, project)
             if backend == "com":
                 update_com(staged, project)
+        print("[VP_PROGRESS] Validating workbook", flush=True)
         validate_xlsx(staged)
         if setting(cfg, "SAVE_SEG_FILES", True):
+            print("[VP_PROGRESS] Exporting segment reports", flush=True)
             export_run(stage, name, project, run)
     print("Saved " + str(target), flush=True)
 
@@ -295,5 +356,6 @@ def main(cfg, engine):
         run(cfg, engine, realign)
         return 0
     except Exception as exc:
-        print("[VP_ERROR] " + str(exc), file=sys.stderr, flush=True)
+        for line in str(exc).splitlines() or [""]:
+            print("[VP_ERROR] " + line, file=sys.stderr, flush=True)
         return 2

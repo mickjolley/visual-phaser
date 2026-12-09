@@ -264,6 +264,7 @@ def test_cousin_selection_and_idempotency_without_resave_existing(tmp_path, vp, 
         # fake does not certify Excel: actual COM tests are opt-in separately.
         captured.append((project, selected))
     monkeypatch.setattr(runner, "update_com", fake_com)
+    monkeypatch.setattr(runner, "check_excel_backend", lambda: None)
     cfg.WORKBOOK_BACKEND = "com"
     cfg.COUSINS, cfg.CHROMOSOMES = ["cousin-X"], [2]
     runner.run(cfg, vp)
