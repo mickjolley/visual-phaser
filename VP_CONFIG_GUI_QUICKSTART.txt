@@ -73,7 +73,7 @@ FILE MANAGEMENT:
 
 DISPLAY OPTIONS:
   • CHROM_TRUE_SIZE              - Use true vs. normalized sizes
-  • LINEAR_CHROMOSOME            - Show linearized view
+  • LINEAR_CHROMOSOME            - True: linear cM; False: linear base pairs
   • SHOW_NO_MATCHES              - Include unmatched pairs
   • SHOW_TIMES                   - Display timing info
   • SHOW_MATCH_PAIR_PROGRESS     - Show progress messages
@@ -87,7 +87,7 @@ PROCESSING:
 
 QUALITY PARAMETERS:
   • RESOLUTION          - Display resolution (1-100)
-  • ARP_TOLERANCE       - Minimum column width for recombination
+  • ARP_TOLERANCE       - Minimum RP separation in kb (default 750)
   • HIR_CUTOFF          - Min HIR segment length (cM)
   • FIR_CUTOFF          - Min FIR segment length (cM)
   • X_HIR_CUTOFF        - X chromosome HIR cutoff (cM)
@@ -97,7 +97,6 @@ QUALITY PARAMETERS:
   • MM_DIST             - Mismatch distance (Kbs)
 
 ADVANCED:
-  • SCALE_FACTOR        - Column width per pixel adjustment
   • SCALE_ON            - Enable/disable scale display
   • FREEZE_COLUMN       - Column to freeze in display
   • LINUX_FONT_STRING   - Font path (Linux only)

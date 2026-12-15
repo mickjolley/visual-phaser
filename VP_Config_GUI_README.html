@@ -284,7 +284,7 @@ sudo dnf install python3-wxpython4</code></pre>
   <tr><th>Parameter</th><th>Default</th><th>Description</th></tr>
   <tr><td><code>SHOW_NO_MATCHES</code></td><td>True</td><td>Include pairs that share no matching segments in the output.</td></tr>
   <tr><td><code>CHROM_TRUE_SIZE</code></td><td>False</td><td>Use true chromosome sizes instead of normalized sizes.</td></tr>
-  <tr><td><code>LINEAR_CHROMOSOME</code></td><td>False</td><td>Show chromosomes in linearized (un-binned) format.</td></tr>
+  <tr><td><code>LINEAR_CHROMOSOME</code></td><td>False</td><td>True for a linear cM scale; False for a linear base-pair scale. Graphics and columns share the same geometry.</td></tr>
   <tr><td><code>SCALE_ON</code></td><td>True</td><td>Display a genomic scale bar above the chromosome image.</td></tr>
   <tr><td><code>FREEZE_COLUMN</code></td><td>A</td><td>Excel column to freeze. Set to <code>A</code> to disable freezing.</td></tr>
   <tr><td><code>FIR_TABLES</code></td><td>True</td><td>Display FIR segment tables in the workbook.</td></tr>
@@ -297,7 +297,7 @@ sudo dnf install python3-wxpython4</code></pre>
   <tr><th>Parameter</th><th>Default</th><th>Description</th></tr>
   <tr><td><code>MERGE_FILES</code></td><td>True</td><td>Merge DNA data for all pairs before comparison. Set False to treat pairs independently.</td></tr>
   <tr><td><code>REPAIR_FILES</code></td><td>True</td><td>Smooth isolated NIR/HIR SNPs to reduce noise.</td></tr>
-  <tr><td><code>AUTO_REC_PNTS</code></td><td>True</td><td>Automatically calculate recombination points. Disabled in LINEAR_CHROMOSOME mode.</td></tr>
+  <tr><td><code>AUTO_REC_PNTS</code></td><td>True</td><td>Automatically calculate recombination points in either display mode.</td></tr>
   <tr><td><code>AUTO_RP_ASSIGN</code></td><td>True</td><td>Automatically assign recombination point columns to individuals.</td></tr>
 </table>
 
@@ -305,7 +305,7 @@ sudo dnf install python3-wxpython4</code></pre>
 <table>
   <tr><th>Parameter</th><th>Default</th><th>Description</th></tr>
   <tr><td><code>RESOLUTION</code></td><td>1</td><td>Pixels-per-bin multiplier. Keep ≤ 10 for normalized size; set 100 for full resolution.</td></tr>
-  <tr><td><code>ARP_TOLERANCE</code></td><td>5</td><td>Minimum column width (pixels) when AUTO_REC_PNTS is active.</td></tr>
+  <tr><td><code>ARP_TOLERANCE</code></td><td>750</td><td>Minimum physical RP separation (kb), independent of display resolution.</td></tr>
   <tr><td><code>HIR_CUTOFF</code></td><td>7 cM</td><td>Minimum HIR (half-identical region) segment length.</td></tr>
   <tr><td><code>FIR_CUTOFF</code></td><td>1 cM</td><td>Minimum FIR (fully-identical region) segment length.</td></tr>
   <tr><td><code>X_HIR_CUTOFF</code></td><td>15 cM</td><td>HIR cutoff for the X chromosome.</td></tr>
@@ -318,7 +318,6 @@ sudo dnf install python3-wxpython4</code></pre>
 <h3 id="params-advanced">Advanced</h3>
 <table>
   <tr><th>Parameter</th><th>Default</th><th>Description</th></tr>
-  <tr><td><code>SCALE_FACTOR</code></td><td>0.1355</td><td>Excel column-width per pixel. Adjust if recombination points are misaligned.</td></tr>
   <tr><td><code>LINUX_FONT_STRING</code></td><td></td><td>Full path to a TrueType font file on Linux, required when SCALE_ON is True.</td></tr>
   <tr><td><code>NO_CALL</code></td><td>X</td><td>Character used to represent no-call alleles in phased files.</td></tr>
 </table>

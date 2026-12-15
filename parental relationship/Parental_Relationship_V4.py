@@ -196,8 +196,8 @@ def agnostic_load_individual_dna(ind, files_path, no_call_val='?', return_error=
                 continue
             
             # Filter for valid genetic letters or the designated no-call value
-            valid_alleles = {"A", "T", "C", "G", no_call_val}
-            df = df[df["allele1"].isin(valid_alleles) & df["allele2"].isin(valid_alleles)]
+            valid_alleles = ["A", "T", "C", "G", no_call_val]
+            df = df.loc[df["allele1"].isin(valid_alleles) & df["allele2"].isin(valid_alleles)]
 
             df = _normalize_dna_dataframe(df, no_call_val)
 
@@ -333,8 +333,8 @@ def get_roh_dplot(dna_df, roh_segments_df, chrom_true_size, resolution, linear_c
         dplot_final = pd.DataFrame({'match': 'grey', 'bar': 'grey', 'position': np.linspace(0, chr_len, target_res + 1)})
         fracts = (dplot['position'].values / chr_len * target_res).round().astype(int)
         valid = (fracts >= 0) & (fracts <= target_res)
-        dplot_final.loc[fracts[valid], 'match'] = dplot['match'].values[valid]
-        dplot_final.loc[fracts[valid], 'bar'] = dplot['bar'].values[valid]
+        dplot_final.loc[fracts[valid], 'match'] = dplot['match'].to_numpy()[valid]
+        dplot_final.loc[fracts[valid], 'bar'] = dplot['bar'].to_numpy()[valid]
         dplot = dplot_final
 
     return dplot
@@ -628,8 +628,8 @@ if __name__ == "__main__":
     # STEP 4: Parallel Processing Loop
     with ThreadPoolExecutor(max_workers=multiprocessing.cpu_count()) as executor:
         futures = {executor.submit(thread_chromosome, c, individuals, FILES_PATH,
-                   dmap_source[dmap_source["Chromosome"] == c].sort_values("Position")["Position"].values,
-                   dmap_source[dmap_source["Chromosome"] == c].sort_values("Position")["cM"].values,
+                   dmap_source.loc[dmap_source["Chromosome"] == c].sort_values("Position")["Position"].values,
+                   dmap_source.loc[dmap_source["Chromosome"] == c].sort_values("Position")["cM"].values,
                    chr_lens[c-1], SIBLINGS, config_params): c for c in chrom_list}
 
         chromosome_results = {}

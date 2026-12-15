@@ -8,7 +8,7 @@ WORKING_DIRECTORY: Folder where the .xlsx and .py files will be stored.
 
 MAP_PATH: Path to folder containing min_map.txt.
 
-SIBLINGS: Two minimum. Files must contain "_raw_dna" after the name. 
+SIBLINGS: Two minimum. Files must contain "_raw_dna" after the name.
 
 PHASED_FILES: Enter comma-separated names of the individuals in phased files to
 be compared to each other. They will not be compared to siblings. The default
@@ -32,42 +32,28 @@ matches. If only siblings are being compared set this to True.
 
 CHROM_TRUE_SIZE: Set to True for true size. Set to False for normalized size.
 
-LINEAR_CHROMOSOME: Set to True if you want to see the linearized chromosomes.
-RESOLUTION will be ignored unless it is 10 (10x resolution). CHROM_TRUE_SIZE is
-automatically set to False.
+LINEAR_CHROMOSOME: True uses a linear genetic-distance (cM) scale; False uses
+a linear base-pair scale. Graphics, ruler and worksheet columns share this axis.
 
 MERGE_FILES: Set to True if merging of DNA files is desired. If it is desired
 to treat match pairs separately, set to False. This is useful if one of the
 files is missing a lot of SNPs or if LINEAR_CHROMOSOME is set to True. Missing
 SNPs are shown in gray. Default = True.
 
-RESOLUTION: Default value = 1. For normalized size it is advised to keep it
-under 10. Set to 100 for full length chromosomes. If LINEAR_CHROMOSOME is set
-to "True", RESOLUTION is automatically set to 1, unless it is set to 10.
+RESOLUTION: Display width multiplier in both modes; 1 is about 1000 pixels.
+For normalized size it is advised to keep it under 10.
 
-AUTO_REC_PNTS: Set AUTO_REC_PNTS to True if calculation of RPs is desired. ARP
-is not activated in LINEAR_CHROMOSOME mode or when cousins are being added.
-The first time the program is run, if AUTO_ REC_PNTS is set to True, it is
-recommended that it is run with two siblings and chromosome 1 only. If the RPs
-do not line up correctly, the SCALE_FACTOR needs to be adjusted (see below).
+AUTO_REC_PNTS: Calculate RPs in either cM or base-pair mode. Cousin appends
+preserve the reference workbook's RP columns and saved genomic layout.
 
-ARP_TOLERANCE: When AUTO_REC_PNTS is activated, columns with pixel size
-less than this value will be deleted. Set to minimum desired column width
-(pixels). Default = 5 (RESOLUTION is set to 1). ARP_TOLERANCE is adjusted for
-RESOLUTION.
+ARP_TOLERANCE: Minimum physical separation between RP columns in kb.
+Default = 750. Independent of RESOLUTION and cM/base-pair display mode.
 
 AUTO_RP_ASSIGN: Set AUTO_RP_ASSIGN to True if automatic assignment of
 recombination points is desired.
 
 REPAIR_FILES: Converts isolated NIR and HIR SNPs to FIR. Converts isolated
 NIR SNPs to HIR. Default = True.
-
-SCALE_FACTOR: The column width per pixel factor. Default value = 0.1351.This may
-require adjustment to correctly position the recombination points. If the RPs
-are to the right of where they should be, decrease SCALE_FACTOR (try 0.13 to
-start), and vice versa (try 0.14 to start). Repeat until the RPs line up
-correctly. It is suggested that this procedure is performed using two siblings
-and chromosome 1 only. This only has to be performed once.
 
 HIR_CUTOFF: Default value = 7 cM
 
@@ -95,6 +81,11 @@ FIR_SNP_MIN: Minimum number of FIR SNPs. Default value = 75
 MM_DIST: Number of Kbs between mismatches to end segment. Default = 1000.
 
 NO_CALL: Character assigned to a no-call IN PHASED FILES.
+
+UNKNOWN_SNPS: 'legacy' preserves upstream no-call handling (default).
+'improved' treats any partial no-call as UNKNOWN, excludes it from repair and
+segment support, and skips it without splitting segments or extending endpoints.
+This changes UNKNOWN handling only, not the full new_dev_rjs genetics preset.
 
 © 2026 Mick Jolley (mickj1948@gmail.com)
 
@@ -133,25 +124,20 @@ SHOW_NO_MATCHES = True
 # Chromosome true size. Set to False for normalized size.
 CHROM_TRUE_SIZE = False
 
-# Linearize the chromosome.
+# Linear cM scale when True; linear base-pair scale when False.
 LINEAR_CHROMOSOME = False
 
 # Select merging of DNA files. Default = True
 MERGE_FILES = True
 
-# Resolution. Default = 1. Keep under 10. Set to 100 if full resolution is
-# desired. If LINEAR_CHROMOSOME is set to True, RESOLUTION will be automatically
-# set to 1, unless it is set to 10 (10x resolution).
+# Display width multiplier in either mode. Default = 1 (about 1000 pixels).
 RESOLUTION = 1
 
-# Set AUTO_REC_PNTS to True if calculation of RPs is desired. ARP is not
-# activated in LINEAR_CHROMOSOME mode or when COUSINS is not empty.
+# Calculate RPs in either display mode. Cousin appends keep the saved columns.
 AUTO_REC_PNTS = True
 
-# When AUTO_REC_PNTS is activated, Columns with pixel numbers less than this
-# value will be deleted. Set to minimum desired column width (pixels).
-# Default = 5.
-ARP_TOLERANCE = 5
+# Minimum physical RP separation in kb, independent of display resolution.
+ARP_TOLERANCE = 750
 
 # Set AUTO_RP_ASSIGN to True if automatic assignment of recombination points is
 # desired.
@@ -160,10 +146,6 @@ AUTO_RP_ASSIGN = True
 # Repair files. Converts isolated NIR and HIR SNPs to FIR. Converts isolated
 # NIR SNPs to HIR.
 REPAIR_FILES = True
-
-# The column width per pixel factor. This may need adjustment depending on
-#  the display resolution.
-SCALE_FACTOR = 0.1355
 
 # HIR Minimum segment length (cM). The default is 7.
 HIR_CUTOFF = 7
@@ -208,4 +190,7 @@ MM_DIST = 1000
 
 # Character assigned to no calls in phased files.
 NO_CALL = 'X'
+
+# Opt in to UNKNOWN handling only; existing configs without this use 'legacy'.
+UNKNOWN_SNPS = 'legacy'  # Choose 'improved' to test; segment/RP results may change.
 

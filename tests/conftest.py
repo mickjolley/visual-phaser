@@ -72,6 +72,7 @@ def genetic_map():
     raw = pd.read_csv(MAP_PATH, sep="\t", header=0)
     by_chrom = {}
     for chrom, group in raw.groupby("Chromosome"):
+        assert isinstance(chrom, (int, np.integer)), "Genetic map chromosome keys must be integers"
         ordered = group.sort_values("Position")
         by_chrom[int(chrom)] = (ordered["Position"].values, ordered["cM"].values)
     return by_chrom

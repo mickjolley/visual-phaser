@@ -13,6 +13,13 @@ Boa Constructor Pattern:
 
 # Field definitions with metadata
 FIELD_DEFINITIONS = {
+    'UNKNOWN_SNPS': {
+        'type': 'choice',
+        'label': 'UNKNOWN SNP handling',
+        'tooltip': 'legacy preserves upstream results; improved skips no-calls in repair and segment support. Segment and RP results may change.',
+        'choices': ['legacy', 'improved'],
+        'default': 'legacy',
+    },
     # Path Fields
     'FILES_PATH': {
         'type': 'path_directory',
@@ -110,7 +117,7 @@ FIELD_DEFINITIONS = {
     'LINEAR_CHROMOSOME': {
         'type': 'boolean',
         'label': 'LINEAR_CHROMOSOME',
-        'tooltip': 'Set to True if you want to see the linearized chromosomes.',
+        'tooltip': 'True for a linear cM scale; False for a linear base-pair scale. Graphics and worksheet columns share the selected axis.',
         'default': False,
     },
     'MERGE_FILES': {
@@ -167,11 +174,11 @@ FIELD_DEFINITIONS = {
     },
     'ARP_TOLERANCE': {
         'type': 'int_spin',
-        'label': 'ARP Tolerance (pixels)',
-        'tooltip': 'When AUTO_REC_PNTS is activated, columns with pixel size less than this value will be deleted.',
-        'min': 1,
-        'max': 100,
-        'default': 5,
+        'label': 'ARP Tolerance (kb)',
+        'tooltip': 'Minimum physical RP separation in kb, independent of display resolution. Default: 750.',
+        'min': 0,
+        'max': 100000,
+        'default': 750,
     },
     'HIR_CUTOFF': {
         'type': 'int_spin',
@@ -230,13 +237,6 @@ FIELD_DEFINITIONS = {
         'default': 1000,
     },
 
-    # Float Fields
-    'SCALE_FACTOR': {
-        'type': 'float',
-        'label': 'Scale Factor',
-        'tooltip': 'The column width per pixel factor. Default value = 0.1351.',
-        'default': 0.1355,
-    },
 }
 
 # Section groupings for UI organization
@@ -276,9 +276,9 @@ FIELD_SECTIONS = {
         'HIR_SNP_MIN',
         'FIR_SNP_MIN',
         'MM_DIST',
-        'SCALE_FACTOR',
     ],
     'Other Settings': [
+        'UNKNOWN_SNPS',
         'FREEZE_COLUMN',
         'NO_CALL',
         'LINUX_FONT_STRING',

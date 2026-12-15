@@ -16,7 +16,6 @@ A wxPython-based graphical user interface for editing the Visual Phaser `VP_conf
 - **Configuration Options**:
   - **Boolean Settings**: True/False dropdowns for all boolean parameters
   - **Numeric Parameters**: Spin controls for integer values (RESOLUTION, ARP_TOLERANCE, etc.)
-  - **Float Parameters**: Text input for SCALE_FACTOR
   - **Text Fields**: Direct text entry for other configuration values
 
 - **Tooltips**: Context-sensitive help from the original configuration file comments displayed on mouseover
@@ -133,7 +132,7 @@ The GUI uses an automatic version detection system to select which Visual_Phaser
 
 ### Display Options
 - **CHROM_TRUE_SIZE**: Use true chromosome sizes vs. normalized
-- **LINEAR_CHROMOSOME**: Show chromosomes in linearized format
+- **LINEAR_CHROMOSOME**: True for linear cM; False for linear base-pair display
 - **SHOW_NO_MATCHES**: Include pairs with no matching segments
 - **SHOW_TIMES**: Display elapsed time for each step
 - **SHOW_MATCH_PAIR_PROGRESS**: Show progress notifications
@@ -143,10 +142,13 @@ The GUI uses an automatic version detection system to select which Visual_Phaser
 - **AUTO_REC_PNTS**: Automatically calculate recombination points
 - **AUTO_RP_ASSIGN**: Automatically assign recombination points
 - **REPAIR_FILES**: Fix isolated SNPs
+- **UNKNOWN_SNPS**: `legacy` (default) or opt-in `improved` UNKNOWN handling.
+  The latter skips no-calls in repair and segment support; segment/RP results can change.
+  Available on Generation Options. Saving adds the setting to older configs.
 
 ### Quality Settings
 - **RESOLUTION**: Display resolution (1-100)
-- **ARP_TOLERANCE**: Minimum column width for recombination points
+- **ARP_TOLERANCE**: Minimum physical RP separation in kb (default 750), independent of display resolution
 - **HIR_CUTOFF**: Minimum HIR segment length (cM)
 - **FIR_CUTOFF**: Minimum FIR segment length (cM)
 - **X_HIR_CUTOFF**: X chromosome HIR cutoff
@@ -156,7 +158,6 @@ The GUI uses an automatic version detection system to select which Visual_Phaser
 - **MM_DIST**: Distance between mismatches to end segment (Kbs)
 
 ### Advanced
-- **SCALE_FACTOR**: Column width per pixel factor
 - **SCALE_ON**: Enable/disable scale display
 - **FREEZE_COLUMN**: Column to freeze in display
 - **LINUX_FONT_STRING**: Font path for Linux systems

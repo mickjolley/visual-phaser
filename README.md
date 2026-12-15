@@ -77,13 +77,20 @@
   Display & Scaling
    - RESOLUTION: Scaling factor for the visual plot. 1 is default. It is recommended that RESOLUTION should
      be kept below 10.
-   - SCALE_FACTOR: This depends on the display reso;ution. Adjusts the column width
-     in Excel to ensure visual blocks align with data. Manual adjust to line up
-     recombination points correctly. This only has to be done once.
-   - CHROM_TRUE_SIZE: If True, visual blocks are proportional to the physical length
-     of the chromosome.
-   - LINEAR_CHROMOSOME: If True, a linear chromosome is displayed. Regions where
-     there is no data are shown in grey.
+   - Column widths are computed from the genomic axis. The tracks and ruler are
+     drawn through that same geometry and anchored to the column boundaries;
+     SCALE_FACTOR is no longer required. Standard Calibri 11 column units are
+     used offline; these checks do not certify a particular Excel version.
+   - CHROM_TRUE_SIZE: If True, chromosome widths are proportional to their length
+     in the selected units; otherwise all chromosomes have the same base width.
+   - LINEAR_CHROMOSOME: True selects a linear cM scale; False selects a linear
+     base-pair scale. Row 2 and the ruler share units (cM or Mb). Unobserved
+     regions remain grey. RPs can be displayed in either mode.
+   - New references save their genomic layout for offline cousin appends.
+     Appends preserve existing manual cells and unrelated workbook parts.
+     Legacy workbooks without this layout require a new sibling reference;
+     their genomic transform is never guessed. Use a new EXCEL_FILE_NAME when
+     creating a reference, so an existing workbook is preserved.
   ---
 
 5. Software Operation
@@ -112,6 +119,27 @@
    - Bottom Half (Segment Blocks):
        - Blue Bar: Confirmed HIR segment.
        - Orange Bar: Confirmed FIR segment.
+       - Black: Observed coverage without a reported HIR/FIR segment.
+       - Grey: Missing pair coverage, including partial no-calls, markers absent
+         from either kit, and gaps over 1 Mb. Intervals adjacent to a missing
+         observation are grey; very short gaps may be below display resolution.
+
+  Lower-band coverage is captured before classification and repair. Grey takes
+  precedence over blue/orange shading without changing the upper SNP-state band,
+  segment tables, RP positions or assignments. A reported segment can therefore
+  span a grey interruption. The 1 Mb gap rule is a display assumption, not proof
+  that every intervening base lacks coverage.
+
+  UNKNOWN_SNPS = 'legacy' is the default, including for configs without this
+  setting. Choose 'improved' to test UNKNOWN handling in the genetic analysis:
+  any partial no-call becomes UNKNOWN, remains unmodified by repair, and is
+  skipped by HIR/FIR scanning. UNKNOWN observations do not count toward SNP
+  support, split segments, resolve mismatches or extend endpoints. The existing
+  repair and scanner rules still apply to observed markers; this does not import
+  the abandoned branch's full improved genetics preset. Results can change:
+  segment support may decrease, endpoints may move inward, segments may fall
+  below cutoffs, and RP positions/assignments may change. Select UNKNOWN_SNPS in
+  the GUI's Generation Options tab and use separate output filenames for comparisons.
 
   Data Tables
   
@@ -124,6 +152,11 @@
   data. These represent segments of DNA between crossover points. The AUTO_RP_ASSIGN
   feature attempts to attribute these segments to specific siblings based on matching
   patterns.
+
+  ARP_TOLERANCE sets the minimum physical separation between RP columns in kb
+  (default 750), independently of RESOLUTION and cM/base-pair display mode.
+  Configs from upstream that specify a pixel tolerance should be updated to the
+  desired kb value. AUTO_RP_ASSIGN requires AUTO_REC_PNTS and at least three siblings.
 
   Data Export
   

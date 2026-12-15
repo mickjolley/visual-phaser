@@ -137,13 +137,13 @@ def load_DNA_file(ind):
             df[ind + '-allele1'] = df[ind + '-allele1'].astype('string')
             df[ind + '-allele2'] = df[ind + '-allele2'].astype('string')
             
-            df = df[df[ind + '-allele1'].eq('A') | df[ind + '-allele2'].eq('A') |
+            df = df.loc[df[ind + '-allele1'].eq('A') | df[ind + '-allele2'].eq('A') |
             df[ind + '-allele1'].eq('T') | df[ind + '-allele2'].eq('T') |
             df[ind + '-allele1'].eq('C') | df[ind + '-allele2'].eq('C') |
             df[ind + '-allele1'].eq('G') | df[ind + '-allele2'].eq('G')]
             
             df= df.astype({'chromosome': int, 'position': int})
-            df = df[df['chromosome'] <24]
+            df = df.loc[df['chromosome'] <24]
             
             df = df.drop_duplicates(subset = ['chromosome','position'])
             

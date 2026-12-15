@@ -27,14 +27,13 @@ TOOLTIPS = {
     'EXCEL_FILE_NAME': 'Name of the output workbook without .xlsx.',
     'SHOW_NO_MATCHES': 'Set False to hide no-match rows.',
     'CHROM_TRUE_SIZE': 'True for true chromosome size; False for normalized size.',
-    'LINEAR_CHROMOSOME': 'True to view chromosomes linearly.',
+    'LINEAR_CHROMOSOME': 'True for a linear cM scale; False for a linear base-pair scale.',
     'MERGE_FILES': 'True to merge DNA files before comparison.',
     'RESOLUTION': 'Resolution value. Recommended below 10 for normalized size.',
     'AUTO_REC_PNTS': 'True to calculate recombination points automatically.',
-    'ARP_TOLERANCE': 'Minimum column width in pixels when AUTO_REC_PNTS is enabled.',
+    'ARP_TOLERANCE': 'Minimum physical RP separation in kb, independent of display resolution. Default: 750.',
     'AUTO_RP_ASSIGN': 'True to assign recombination points automatically.',
     'REPAIR_FILES': 'True to repair isolated NIR and HIR SNPs.',
-    'SCALE_FACTOR': 'Column width per pixel factor.',
     'HIR_CUTOFF': 'HIR minimum segment length in cM.',
     'FIR_CUTOFF': 'FIR cutoff in cM.',
     'X_HIR_CUTOFF': 'X chromosome HIR cutoff in cM.',
@@ -48,6 +47,7 @@ TOOLTIPS = {
     'FIR_SNP_MIN': 'Minimum number of FIR SNPs.',
     'MM_DIST': 'Mismatch distance in Kbs.',
     'NO_CALL': 'Character assigned to no-calls in phased files.',
+    'UNKNOWN_SNPS': 'legacy preserves upstream results; improved ignores no-calls in repair and segment support. Segment and RP results may change.',
 }
 
 
@@ -62,7 +62,7 @@ INTEGER_FIELDS = (
     'RESOLUTION', 'ARP_TOLERANCE', 'HIR_CUTOFF', 'FIR_CUTOFF', 'X_HIR_CUTOFF',
     'X_FIR_CUTOFF', 'HIR_SNP_MIN', 'FIR_SNP_MIN', 'MM_DIST'
 )
-FLOAT_FIELDS = ('SCALE_FACTOR',)
+FLOAT_FIELDS = ()
 RAW_STRING_FIELDS = ('FILES_PATH', 'WORKING_DIRECTORY', 'MAP_PATH', 'LINUX_FONT_STRING')
 
 
@@ -111,8 +111,7 @@ def create(parent):
  wxID_VPCONFIGBOAFRAMEREPAIRFILESCOMBO, wxID_VPCONFIGBOAFRAMEREPAIRFILESLABEL,
  wxID_VPCONFIGBOAFRAMERESETBUTTON, wxID_VPCONFIGBOAFRAMERESOLUTIONLABEL,
  wxID_VPCONFIGBOAFRAMERESOLUTIONSPIN, wxID_VPCONFIGBOAFRAMERUNBUTTON,
- wxID_VPCONFIGBOAFRAMESAVEBUTTON, wxID_VPCONFIGBOAFRAMESCALEFACTORLABEL,
- wxID_VPCONFIGBOAFRAMESCALEFACTORTEXT, wxID_VPCONFIGBOAFRAMESCALEONCOMBO,
+ wxID_VPCONFIGBOAFRAMESAVEBUTTON, wxID_VPCONFIGBOAFRAMESCALEONCOMBO,
  wxID_VPCONFIGBOAFRAMESCALEONLABEL,
  wxID_VPCONFIGBOAFRAMESHOWNOMATCHESCOMBO,
  wxID_VPCONFIGBOAFRAMESHOWNOMATCHESLABEL, 
@@ -125,6 +124,7 @@ def create(parent):
  wxID_VPCONFIGBOAFRAMEWORKINGDIRTEXT, wxID_VPCONFIGBOAFRAMEXFIRCUTOFFLABEL,
  wxID_VPCONFIGBOAFRAMEXFIRCUTOFFSPIN, wxID_VPCONFIGBOAFRAMEXHIRCUTOFFLABEL,
  wxID_VPCONFIGBOAFRAMEXHIRCUTOFFSPIN,
+ wxID_VPCONFIGBOAFRAMEUNKNOWNSNPSLABEL, wxID_VPCONFIGBOAFRAMEUNKNOWNSNPSCOMBO,
 ] = [wx.NewIdRef() for _init_ctrls in range(87)]
 
 
@@ -193,9 +193,6 @@ class VPConfigBoaFrame(wx.Frame):
         parent.Add(self.mmDistLabel, 0, border=5,
               flag=int(wx.ALIGN_CENTER_VERTICAL) | int(wx.ALL))
         parent.Add(self.mmDistSpin, 0, border=5, flag=wx.ALL)
-        parent.Add(self.scaleFactorLabel, 0, border=5,
-              flag=int(wx.ALIGN_CENTER_VERTICAL) | int(wx.ALL))
-        parent.Add(self.scaleFactorText, 0, border=5, flag=wx.ALL | wx.EXPAND)
 
     def _init_coll_boolGridSizer_Items(self, parent):
         # generated method, don't edit
@@ -239,6 +236,9 @@ class VPConfigBoaFrame(wx.Frame):
         parent.Add(self.linuxFontLabel, 0, border=5,
               flag=int(wx.ALIGN_CENTER_VERTICAL) | int(wx.ALL))
         parent.Add(self.linuxFontText, 0, border=5, flag=wx.ALL | wx.EXPAND)
+        parent.Add(self.unknownSnpsLabel, 0, border=5,
+              flag=int(wx.ALIGN_CENTER_VERTICAL) | int(wx.ALL))
+        parent.Add(self.unknownSnpsCombo, 0, border=5, flag=wx.ALL)
 
     def _init_coll_actionsSizer_Items(self, parent):
         # generated method, don't edit
@@ -695,7 +695,7 @@ class VPConfigBoaFrame(wx.Frame):
               pos=wx.Point(13, 46), size=wx.Size(99, 17), style=0)
 
         self.arpToleranceSpin = wx.SpinCtrl(id=wxID_VPCONFIGBOAFRAMEARPTOLERANCESPIN,
-              initial=5, max=1000, min=0, name='arpToleranceSpin',
+              initial=750, max=100000, min=0, name='arpToleranceSpin',
               parent=self.numericPanel, pos=wx.Point(130, 44), size=wx.Size(100,
               21), style=wx.SP_ARROW_KEYS)
 
@@ -762,15 +762,6 @@ class VPConfigBoaFrame(wx.Frame):
               parent=self.numericPanel, pos=wx.Point(130, 261),
               size=wx.Size(100, 21), style=wx.SP_ARROW_KEYS)
 
-        self.scaleFactorLabel = wx.StaticText(label='SCALE_FACTOR',
-              name='scaleFactorLabel', parent=self.numericPanel,
-              pos=wx.Point(13, 294), size=wx.Size(89, 17), style=0)
-
-        self.scaleFactorText = wx.TextCtrl(id=wxID_VPCONFIGBOAFRAMESCALEFACTORTEXT,
-              name='scaleFactorText', parent=self.numericPanel,
-              pos=wx.Point(130, 292), size=wx.Size(120, 21), style=0,
-              value='0.1355')
-
         self.excelFileNameLabel = wx.StaticText(label='EXCEL_FILE_NAME',
               name='excelFileNameLabel', parent=self.pathsPanel, pos=wx.Point(8,
               159), size=wx.Size(140, 17), style=0)
@@ -822,6 +813,16 @@ class VPConfigBoaFrame(wx.Frame):
         self.linuxFontText = wx.TextCtrl(id=wxID_VPCONFIGBOAFRAMELINUXFONTTEXT,
               name='linuxFontText', parent=self.boolPanel, pos=wx.Point(214,
               416), size=wx.Size(500, 21), style=0, value='')
+
+        self.unknownSnpsLabel = wx.StaticText(label='UNKNOWN_SNPS',
+              name='unknownSnpsLabel', parent=self.boolPanel,
+              pos=wx.Point(13, 449), size=wx.Size(183, 17), style=0)
+
+        self.unknownSnpsCombo = wx.ComboBox(choices=['legacy', 'improved'],
+              id=wxID_VPCONFIGBOAFRAMEUNKNOWNSNPSCOMBO,
+              name='unknownSnpsCombo', parent=self.boolPanel,
+              pos=wx.Point(214, 447), size=wx.Size(120, 21),
+              style=wx.CB_READONLY, value='legacy')
 
         self.staticLine1 = wx.StaticLine(id=wxID_VPCONFIGBOAFRAMESTATICLINE1,
               name='staticLine1', parent=self, pos=wx.Point(0, 561),
@@ -928,7 +929,6 @@ class VPConfigBoaFrame(wx.Frame):
             'ARP_TOLERANCE': self.arpToleranceSpin,
             'AUTO_RP_ASSIGN': self.autoRpAssignCombo,
             'REPAIR_FILES': self.repairFilesCombo,
-            'SCALE_FACTOR': self.scaleFactorText,
             'HIR_CUTOFF': self.hirCutoffSpin,
             'FIR_CUTOFF': self.firCutoffSpin,
             'X_HIR_CUTOFF': self.xHirCutoffSpin,
@@ -942,6 +942,7 @@ class VPConfigBoaFrame(wx.Frame):
             'FIR_SNP_MIN': self.firSnpMinSpin,
             'MM_DIST': self.mmDistSpin,
             'NO_CALL': self.noCallText,
+            'UNKNOWN_SNPS': self.unknownSnpsCombo,
         }
 
     def _apply_tooltips(self):
@@ -1009,6 +1010,8 @@ class VPConfigBoaFrame(wx.Frame):
         return repr(str(value))
 
     def _collect_control_value(self, var_name, control):
+        if var_name == 'UNKNOWN_SNPS' and control.GetValue() not in ('legacy', 'improved'):
+            raise ValueError("UNKNOWN_SNPS must be 'legacy' or 'improved'")
         if var_name in LIST_FIELDS:
             return self._split_comma_list(control.GetValue())
         if var_name in LINE_LIST_FIELDS:
@@ -1023,6 +1026,8 @@ class VPConfigBoaFrame(wx.Frame):
         return control.GetValue()
 
     def _populate_control(self, var_name, control, value):
+        if var_name == 'UNKNOWN_SNPS' and value not in ('legacy', 'improved'):
+            raise ValueError("UNKNOWN_SNPS must be 'legacy' or 'improved'")
         if var_name in LIST_FIELDS:
             control.SetValue(', '.join(str(item) for item in value))
         elif var_name in LINE_LIST_FIELDS:
@@ -1036,6 +1041,7 @@ class VPConfigBoaFrame(wx.Frame):
 
     def _update_config_lines(self, lines):
             updated_lines = []
+            unknown_written = False
             pattern = re.compile(r'^([A-Z_]+)\s*=')
             for line in lines:
                   match = pattern.match(line)
@@ -1044,6 +1050,10 @@ class VPConfigBoaFrame(wx.Frame):
                         continue
 
                   var_name = match.group(1)
+                  if var_name == 'UNKNOWN_SNPS':
+                        unknown_written = True
+                  if var_name == 'SCALE_FACTOR':
+                        continue
                   control = self.controls.get(var_name)
                   if control is None:
                         updated_lines.append(line)
@@ -1051,6 +1061,12 @@ class VPConfigBoaFrame(wx.Frame):
 
                   value = self._collect_control_value(var_name, control)
                   updated_lines.append('%s = %s\n' % (var_name, self._format_value(var_name, value)))
+            control = self.controls.get('UNKNOWN_SNPS')
+            if not unknown_written and control is not None:
+                  if updated_lines and not updated_lines[-1].endswith('\n'):
+                        updated_lines.append('\n')
+                  value = self._collect_control_value('UNKNOWN_SNPS', control)
+                  updated_lines.append('UNKNOWN_SNPS = %s\n' % self._format_value('UNKNOWN_SNPS', value))
             return updated_lines
 
     def _validate_comma_only_fields(self):
@@ -1093,6 +1109,8 @@ class VPConfigBoaFrame(wx.Frame):
             for var_name, control in self.controls.items():
                 if var_name in local_dict:
                     self._populate_control(var_name, control, local_dict[var_name])
+                elif var_name == 'UNKNOWN_SNPS':
+                    self._populate_control(var_name, control, 'legacy')
             self._loading_controls = False
 
             self._is_dirty = False

@@ -16,20 +16,18 @@ import pandas as pd
 import sys
 from itertools import combinations
 import os
-from PIL import Image, ImageDraw, ImageFont
-from openpyxl import Workbook, load_workbook
+from openpyxl import Workbook
 from openpyxl.styles import Border, Side, Alignment, PatternFill, Font
 from openpyxl.utils.cell import column_index_from_string as cs
 from openpyxl.utils import get_column_letter as cl
 import time
-import platform
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import multiprocessing
 import threading
-from typing import Any, cast
 from openpyxl.cell.cell import Cell
-from openpyxl.drawing.image import Image as XLImage
+from vp_graphics import make_layout, chromosome_image, scale_image, set_columns, add_image, add_rp_labels
+from vp_workbook import write_layouts, read_layouts, append_workbook, write_archive
 
 def _load_runtime_config_module():
     """Load config from VP_CONFIG_PATH/argv when provided, else VP_configV1."""
@@ -54,12 +52,15 @@ def _load_runtime_config_module():
 
 
 _cfg = _load_runtime_config_module()
+UNKNOWN_SNPS = getattr(_cfg, 'UNKNOWN_SNPS', 'legacy')
+if UNKNOWN_SNPS not in ('legacy', 'improved'):
+    raise ValueError("UNKNOWN_SNPS must be 'legacy' or 'improved'")
 (
     FILES_PATH, WORKING_DIRECTORY, MAP_PATH, SIBLINGS, PHASED_FILES,
     EVIL_TWINS, COUSINS, CHROMOSOMES, EXCEL_FILE_NAME, SHOW_NO_MATCHES,
     CHROM_TRUE_SIZE, LINEAR_CHROMOSOME, MERGE_FILES, RESOLUTION,
     AUTO_REC_PNTS, ARP_TOLERANCE, AUTO_RP_ASSIGN, REPAIR_FILES,
-    SCALE_FACTOR, HIR_CUTOFF, FIR_CUTOFF, X_HIR_CUTOFF, X_FIR_CUTOFF,
+    HIR_CUTOFF, FIR_CUTOFF, X_HIR_CUTOFF, X_FIR_CUTOFF,
     FIR_TABLES, SCALE_ON, FREEZE_COLUMN, LINUX_FONT_STRING,
     HIR_SNP_MIN, FIR_SNP_MIN, MM_DIST, NO_CALL, SAVE_SEG_FILES
 ) = [
@@ -68,7 +69,7 @@ _cfg = _load_runtime_config_module()
         'EVIL_TWINS', 'COUSINS', 'CHROMOSOMES', 'EXCEL_FILE_NAME', 'SHOW_NO_MATCHES',
         'CHROM_TRUE_SIZE', 'LINEAR_CHROMOSOME', 'MERGE_FILES', 'RESOLUTION',
         'AUTO_REC_PNTS', 'ARP_TOLERANCE', 'AUTO_RP_ASSIGN', 'REPAIR_FILES',
-        'SCALE_FACTOR', 'HIR_CUTOFF', 'FIR_CUTOFF', 'X_HIR_CUTOFF', 'X_FIR_CUTOFF',
+        'HIR_CUTOFF', 'FIR_CUTOFF', 'X_HIR_CUTOFF', 'X_FIR_CUTOFF',
         'FIR_TABLES', 'SCALE_ON', 'FREEZE_COLUMN', 'LINUX_FONT_STRING',
         'HIR_SNP_MIN', 'FIR_SNP_MIN', 'MM_DIST', 'NO_CALL', 'SAVE_SEG_FILES'
     )
@@ -332,8 +333,8 @@ def agnostic_load_individual_dna(ind, files_path, no_call_val, return_error=Fals
             # Normalize chromosome labels from multiple vendor formats.
             df['chromosome'] = df['chromosome'].str.strip().str.upper().str.replace('CHR', '', regex=False)
             df['chromosome'] = df['chromosome'].replace({'X': '23', 'XY': '23', 'MT': 'M'})
-            df = df[~df['chromosome'].isin(['Y', 'M'])]
-            df = df[df['chromosome'].str.isnumeric()]
+            df = df.loc[~df['chromosome'].isin(['Y', 'M'])]
+            df = df.loc[df['chromosome'].str.isnumeric()]
             df['chromosome'] = df['chromosome'].astype(int)
 
             # Keep only valid genomic positions.
@@ -342,15 +343,21 @@ def agnostic_load_individual_dna(ind, files_path, no_call_val, return_error=Fals
             df['position'] = df['position'].astype(int)
             
             # Filter for valid genetic letters or the designated no-call value
-            valid_alleles = {"A", "T", "C", "G", no_call_val}
-            df = df[df["allele1"].isin(valid_alleles) & df["allele2"].isin(valid_alleles)]
+            valid_alleles = ["A", "T", "C", "G", no_call_val]
+            usable = df["allele1"].isin(valid_alleles) & df["allele2"].isin(valid_alleles)
+            # Preserve filtered marker locations for graphics only. The genetic
+            # input remains exactly the upstream set of usable rows.
+            missing_coverage = list(df.loc[~usable, ['chromosome', 'position']].itertuples(index=False, name=None))
+            df = df.loc[usable]
 
             if df.empty:
                 last_error = f"{filname}: no usable autosomal rows after normalization/filtering."
                 continue
 
             print(f"Loaded DNA file successfully: {filname} ({ind})", flush=True)
-            result = (ind, df.sort_values(by='position').reset_index(drop=True))
+            loaded = df.sort_values(by='position').reset_index(drop=True)
+            loaded.attrs['missing_coverage'] = missing_coverage
+            result = (ind, loaded)
             if return_error:
                 return result + (None,)
             return result
@@ -361,7 +368,7 @@ def agnostic_load_individual_dna(ind, files_path, no_call_val, return_error=Fals
         return ind, None, last_error
     return ind, None
 
-def apply_conditions_vectorized(al1x, al2x, al1y, al2y, no_call_val):
+def apply_conditions_vectorized(al1x, al2x, al1y, al2y, no_call_val, unknown_snps='legacy'):
     """
     Determines the match type (HIR, FIR, NIR) for a set of alleles using vectorized operations.
     - Limegreen: Fully Identical (Both alleles match on both chromosomes).
@@ -376,6 +383,11 @@ def apply_conditions_vectorized(al1x, al2x, al1y, al2y, no_call_val):
     res[cond_limegreen] = 'limegreen'
     res[cond_crimson] = 'crimson'
     res[cond_nc] = 'limegreen' # Treat phased no-calls as limegreen for continuity
+    if unknown_snps == 'improved':
+        called = np.ones(al1x.shape, dtype=bool)
+        for allele in (al1x, al2x, al1y, al2y):
+            called &= np.isin(allele, ['A', 'C', 'G', 'T']) & (allele != no_call_val)
+        res[~called] = 'grey'
     return res
 
 def check_coordinate_consistency(dna_by_individual, sample_size=20000, tolerance=0.01, min_shared=100):
@@ -465,13 +477,17 @@ def check_map_coverage(chrom, positions, dmap_positions):
         f"against a clamped boundary value and will be understated."
     )
 
-def scan_genomes_optimized(dm, chrom, hir_cutoff, fir_cutoff, hir_snp_min, fir_snp_min, mm_dist, dmap_positions, dmap_cms):
+def scan_genomes_optimized(dm, chrom, hir_cutoff, fir_cutoff, hir_snp_min, fir_snp_min, mm_dist, dmap_positions, dmap_cms, unknown_snps='legacy'):
     """
     Identifies contiguous segments of matching DNA (HIR and FIR).
     Uses a genetic map (min_map.txt) to calculate distances in centiMorgans (cM).
     - dx: Half-identical regions (HIR)
     - ds: Fully-identical regions (FIR)
     """
+    if unknown_snps == 'improved':
+        # Skip UNKNOWN without adding support, extending endpoints or changing
+        # the upstream state machine's treatment of observed mismatches.
+        dm = dm.loc[dm['match'] != 'grey']
     matches = dm["match"].values
     positions = dm["position"].values
     length = len(matches)
@@ -561,12 +577,18 @@ def scan_genomes_optimized(dm, chrom, hir_cutoff, fir_cutoff, hir_snp_min, fir_s
 
     return pd.DataFrame(dx), pd.DataFrame(ds)
 
-def repair_files_optimized(dm, fir_snp_min, mm_dist):
+def repair_files_optimized(dm, fir_snp_min, mm_dist, unknown_snps='legacy'):
     """
     Noise reduction: smooths over isolated mismatches or small segments.
     - Fills small gaps in limegreen segments.
     - Reassigns isolated crimson SNPs to yellow.
     """
+    if unknown_snps == 'improved':
+        known = dm['match'] != 'grey'
+        repaired = repair_files_optimized(dm.loc[known].copy(), fir_snp_min, mm_dist)
+        dm = dm.copy()
+        dm.loc[known, 'match'] = repaired['match'].to_numpy()
+        return dm
     matches, positions = dm['match'].values, dm['position'].values
     length = len(matches)
     firs = fir_snp_min // 2
@@ -610,7 +632,7 @@ def get_dplot_optimized(q, dtot, dxtot, dstot, pair_name, chrom_true_size, resol
         div = len(dtot) // res_val
     div = max(1, div)
 
-    matches, positions = dtot.iloc[:, q+1].values, dtot['position'].values
+    matches, positions = dtot[pair_name].values, dtot['position'].values
     num_bins = len(dtot) // div + 1
     dplot_matches, dplot_positions = np.full(num_bins, 'grey', dtype=object), np.zeros(num_bins)
 
@@ -640,22 +662,50 @@ def get_dplot_optimized(q, dtot, dxtot, dstot, pair_name, chrom_true_size, resol
     p1, p2 = pair_name.split('-')
     # Track segment changes as potential recombination points (RPs)
     if p1 in siblings and p2 in siblings:
-        bar_changes = np.where(dplot['bar'].values[1:] != dplot['bar'].values[:-1])[0] + 1
+        bars = dplot['bar'].to_numpy()
+        bar_changes = np.where(bars[1:] != bars[:-1])[0] + 1
         for idx in bar_changes:
             rps.append(idx)
             rnames.append(pair_name)
 
-    # Linearize the chromosome if requested (stretches to standard length)
-    if linear_chromosome:
-        target_res = 10000 if resolution == 10 else 1000
-        dplot_final = pd.DataFrame({'match': 'grey', 'bar': 'grey', 'position': np.linspace(0, chr_len, target_res + 1)})
-        fracts = (dplot['position'].values / chr_len * target_res).round().astype(int)
-        valid = (fracts >= 0) & (fracts <= target_res)
-        dplot_final.loc[fracts[valid], 'match'] = dplot['match'].values[valid]
-        dplot_final.loc[fracts[valid], 'bar'] = dplot['bar'].values[valid]
-        dplot = dplot_final
-
     return dplot, rps, rnames
+
+def select_rp_boundaries(all_rps, all_rnames, plot_positions, chr_len, tolerance_kb,
+                         assign, siblings):
+    """Group detected transitions by physical distance, independent of image width."""
+    tolerance = max(0, tolerance_kb * 1000)
+    candidates = [(int(plot_positions[index]), name)
+                  for index, name in zip(all_rps, all_rnames)
+                  if 0 <= index < len(plot_positions) and 0 < plot_positions[index] < chr_len]
+    selected, labels = [], {}
+    previous = 0
+    for bp in sorted({bp for bp, _ in candidates}):
+        if bp - previous < tolerance:
+            continue
+        previous = bp
+        selected.append(bp)
+        votes = [kit for other, name in candidates if abs(other-bp) < max(1, tolerance)
+                 for kit in name.split('-')]
+        if votes and assign and len(siblings) > 2:
+            labels[bp] = Counter(votes).most_common(1)[0][0]
+    return selected, labels
+
+
+def pair_visual_coverage(dna1, dna2, merged, chrom):
+    """Keep raw pair coverage separate from legacy matching and repaired states."""
+    merged = merged.loc[merged['chromosome'] == chrom]
+    invalid = [bp for dna in (dna1, dna2)
+               for chromosome, bp in dna.attrs.get('missing_coverage', []) if chromosome == chrom]
+    positions = np.unique(np.concatenate([
+        dna1.loc[dna1['chromosome'] == chrom, 'position'].to_numpy(),
+        dna2.loc[dna2['chromosome'] == chrom, 'position'].to_numpy(),
+        np.asarray(invalid, dtype=np.int64)]))
+    alleles = merged.loc[:, ['allele1_1', 'allele2_1', 'allele1_2', 'allele2_2']]
+    called = alleles.isin(['A', 'C', 'G', 'T']).all(axis=1)
+    observed = np.isin(positions, merged.loc[called, 'position'].to_numpy())
+    observed &= ~np.isin(positions, invalid)
+    return positions, observed
+
 
 def thread_chromosome(chrom, match_pairs, individuals, files_path, map_positions, map_cms, chr_len, siblings, config_params):
     """
@@ -685,8 +735,9 @@ def thread_chromosome(chrom, match_pairs, individuals, files_path, map_positions
     # Genetic analysis begins (DNA data is already cached in main thread)
     hir_cutoff = config_params['X_HIR_CUTOFF'] if chrom == 23 else config_params['HIR_CUTOFF']
     fir_cutoff = config_params['X_FIR_CUTOFF'] if chrom == 23 else config_params['FIR_CUTOFF']
+    unknown_snps = config_params.get('UNKNOWN_SNPS', 'legacy')
 
-    dtot_parts, tables_data = [], []
+    dtot_parts, tables_data, tracks = [], [], []
     dxtot, dstot = pd.DataFrame(), pd.DataFrame()
 
     # Step 2: Genetic Analysis (CPU-bound)
@@ -702,24 +753,28 @@ def thread_chromosome(chrom, match_pairs, individuals, files_path, map_positions
         if len(dm) == 0:
             continue
 
+        coverage = pair_visual_coverage(dna1, dna2, dm, chrom)
+
         # Vectorized matching and optional repair
         dm["match"] = apply_conditions_vectorized(dm["allele1_1"].values, dm["allele2_1"].values,
                                                  dm["allele1_2"].values, dm["allele2_2"].values,
-                                                 config_params['NO_CALL'])
+                                                 config_params['NO_CALL'], unknown_snps)
 
         if config_params['REPAIR_FILES']:
-            dm = repair_files_optimized(dm, config_params['FIR_SNP_MIN'], config_params['MM_DIST'])
+            dm = repair_files_optimized(dm, config_params['FIR_SNP_MIN'], config_params['MM_DIST'], unknown_snps)
 
         # Extract HIR and FIR segments
         dx, ds = scan_genomes_optimized(dm, chrom, hir_cutoff, fir_cutoff, config_params['HIR_SNP_MIN'],
                                        config_params['FIR_SNP_MIN'], config_params['MM_DIST'],
-                                       map_positions, map_cms)
+                                       map_positions, map_cms, unknown_snps)
 
         tables_data.append((pair_name, dx, ds))
+        ordered = dm.sort_values('position')
+        tracks.append((pair_name, ordered['position'].to_numpy(), ordered['match'].to_numpy(), dx, ds, coverage))
         dx['pair'], ds['pair'] = pair_name, pair_name
         dxtot = pd.concat([dxtot, dx], ignore_index=True)
         dstot = pd.concat([dstot, ds], ignore_index=True)
-        dtot_parts.append(dm[['position', 'match']].rename(columns={'match': pair_name}))
+        dtot_parts.append(dm.loc[:, ['position', 'match']].rename(columns={'match': pair_name}))
 
     if not dtot_parts:
         return None
@@ -730,101 +785,51 @@ def thread_chromosome(chrom, match_pairs, individuals, files_path, map_positions
         dtot = pd.merge(dtot, part, on='position', how='outer' if not config_params['MERGE_FILES'] else 'inner')
     dtot = dtot.fillna('grey').sort_values('position').reset_index(drop=True)
 
-    # Step 3: Graphical Preparation and Image Saving. Uses threading for concurrent image saving.
+    # Preserve upstream RP detection; draw independently in genomic coordinates.
     all_rps, all_rnames, pair_images = [], [], []
     wdir = config_params['WORKING_DIRECTORY'] + "/"
-    last_dplot_len = 0
-
-    with ThreadPoolExecutor(max_workers=4) as image_threads:
-        for q, pair in enumerate(match_pairs):
-            pair_name = f"{pair[0]}-{pair[1]}"
-            if pair_name not in dtot.columns:
-                continue
-
-            dplot, rps, rnames = get_dplot_optimized(q, dtot, dxtot, dstot, pair_name, config_params['CHROM_TRUE_SIZE'],
-                                                   config_params['RESOLUTION'], config_params['LINEAR_CHROMOSOME'],
-                                                   chr_len, siblings)
-            all_rps.extend(rps)
-            all_rnames.extend(rnames)
-            last_dplot_len = len(dplot)
-
-            if q == 0 and config_params['SCALE_ON']:
-                image_threads.submit(get_scale_img, dplot, chrom, wdir)
-
-            image_threads.submit(get_image_file, dplot, pair_name, chrom, wdir)
-            pair_images.append((pair_name, len(dplot)))
+    plot_positions = np.array([])
+    for q, (pair_name, _, _, _, _, _) in enumerate(tracks):
+        dplot, rps, rnames = get_dplot_optimized(q, dtot, dxtot, dstot, pair_name,
+            config_params['CHROM_TRUE_SIZE'], config_params['RESOLUTION'], False, chr_len, siblings)
+        all_rps.extend(rps)
+        all_rnames.extend(rnames)
+        plot_positions = dplot['position'].to_numpy()
+    last_dplot_len = len(plot_positions)
+    layout = config_params.get('SAVED_LAYOUTS', {}).get('Chr%s' % chrom)
+    labels = {}
+    if layout is None:
+        selected = []
+        if config_params['AUTO_REC_PNTS']:
+            selected, labels = select_rp_boundaries(all_rps, all_rnames, plot_positions,
+                chr_len, config_params['ARP_TOLERANCE'], config_params['AUTO_RP_ASSIGN'], siblings)
+        width = 1000 * config_params['RESOLUTION']
+        if config_params['CHROM_TRUE_SIZE']:
+            factor = ((float(map_cms[-1])-float(map_cms[0]))/config_params['REFERENCE_CM']
+                      if config_params['LINEAR_CHROMOSOME'] else chr_len/249250621)
+            width *= factor
+        layout = make_layout(chr_len, selected, width, config_params['LINEAR_CHROMOSOME'],
+                             map_positions, map_cms, siblings)
+    generated = []
+    for pair_name, positions, states, hir, fir, coverage in tracks:
+        path = f'{wdir}{pair_name} {chrom}.png'
+        chromosome_image(positions, states, hir, fir, layout, path, coverage=coverage)
+        generated.append(path)
+        pair_images.append((pair_name, layout['pixels'][-1]))
+    if config_params['SCALE_ON'] and not cousins_list:
+        path = f'{wdir}scale {chrom}.png'
+        scale_image(layout, path)
+        generated.append(path)
 
     return {
         'chrom': chrom, 'tables': tables_data, 'pair_images': pair_images,
         'arp_info': (all_rps, all_rnames, last_dplot_len),
+        'layout': layout, 'rp_labels': labels, 'generated_images': generated,
         'dxtot_pairs': list(dxtot['pair'].unique()) if len(dxtot) > 0 else []
     }
 
-def get_image_file(dplot, pair_name, chrom, wdir):
-    """Generates and saves a visual representation of DNA matches for a sibling pair."""
-    img = Image.new("RGB", (len(dplot), 35), color="white")
-    draw = ImageDraw.Draw(img)
-    colors, bars = dplot['match'].values, dplot['bar'].values
-    for i in range(len(dplot)):
-        draw.line([(i, 0), (i, 19)], fill=colors[i], width=0)  # SNP match row
-        draw.line([(i, 20), (i, 34)], fill=bars[i], width=0)   # Segment row (Blue/Orange)
-    img.save(f"{wdir}{pair_name} {chrom}.png")
 
-def get_scale_img(dplot, chrom, wdir):
-    """Generates a genomic scale image showing positions in Megabases (Mb)."""
-    img = Image.new("RGB", (len(dplot) + 30, 35), color="white")
-    draw = ImageDraw.Draw(img)
-    if platform.system() == 'Windows':
-        fnt, fnt1 = ImageFont.truetype("arial.ttf", 13), ImageFont.truetype("arial.ttf", 10)
-    elif platform.system() == 'Darwin':
-        fnt, fnt1 = ImageFont.truetype("/System/Library/Fonts/Supplemental/Arial.ttf", 13), ImageFont.truetype("/System/Library/Fonts/Supplemental/Arial.ttf", 10)
-    else:
-        fnt, fnt1 = ImageFont.truetype(LINUX_FONT_STRING, 13), ImageFont.truetype(LINUX_FONT_STRING, 10)
 
-    positions = dplot['position'].values
-    for i, snp in enumerate(positions):
-        if i % 50 == 0:
-            draw.text((i, 5), f"{snp / 1000000:0.1f}\n|", font=fnt, fill="black")
-        elif i % 5 == 0:
-            draw.text((i, 21), '|', font=fnt1, fill="black")
-    img.save(f"{wdir}scale {chrom}.png")
-
-def do_arp_main(ws, rps_list, rnames_list, dplot_len, siblings, auto_rp_assign, resolution, scale_factor, arp_tolerance):
-    """
-    Auto-Recombination Point (ARP) assignment.
-    Calculates where chromosomal crossovers likely occurred based on data from all sibling pairs.
-    Sets Excel column widths based on recombination block lengths.
-    """
-    rcomb_list = list(zip(rps_list, rnames_list))
-    next_line = find_next_line(ws, 7, 3)
-    arp_row = next_line + len(siblings) * 3
-    rps_list = sorted(list(set(rps_list)))
-    rps_list = [0] + rps_list + [dplot_len - 1]
-
-    rpsf = []
-    arp_tol = arp_tolerance * resolution
-    for num in rps_list:
-        if not any(abs(num - x) < arp_tol for x in rpsf):
-            rpsf.append(num)
-
-    rpsf_diff = np.subtract(rpsf[1:], rpsf[:-1])
-    for i, rp in enumerate(rpsf_diff):
-        ws.column_dimensions[cl(8 + i)].width = rp * scale_factor
-        ws.cell(arp_row, 8 + i).value = rp
-        ws.cell(arp_row, 8 + i).alignment = Alignment(horizontal='center')
-    ws.cell(arp_row, 7).value = 'Column Width'
-    ws.cell(arp_row, 7).alignment = Alignment(horizontal='center')
-
-    # Assign blocks to specific siblings if auto-assignment is enabled
-    if auto_rp_assign and len(siblings) > 2:
-        for i, rp in enumerate(rpsf[1:-1]):
-            matches = [rn[1].split('-') for rn in rcomb_list if abs(rn[0] - rp) < arp_tol]
-            flat = [s for pair in matches for s in pair]
-            if flat:
-                keymax = Counter(flat).most_common(1)[0][0]
-                cell = ws.cell(arp_row - 3 * len(siblings), 8 + i)
-                cell.value, cell.alignment, cell.font = keymax, Alignment(horizontal='right'), Font(bold=True)
-    return len(rpsf_diff) + 8
 
 def find_next_line(ws, col, addn):
     """Helper to find the next empty row in a given Excel column."""
@@ -859,31 +864,6 @@ def paste_tables(ws, dx, ds, pair_name, fir_tables, show_no_matches):
     if fir_tables and len(ds) > 0:
         _paste(ds, f"{pair_name} FIR Table")
 
-def paste_image_main(fflag, ws, pair_name, chrom, q, wdir, cousins, scale_on, show_no_matches, dxtot_pairs, im_width, dplot_len):
-    """Inserts the generated DNA match images into the Excel worksheet."""
-    if q == 0 and not cousins and scale_on:
-        ws.add_image(XLImage(f"{wdir}scale {chrom}.png"), ws.cell(1, 8).coordinate)
-    if not show_no_matches and pair_name not in dxtot_pairs:
-        return
-    if len(pair_name) > ws.column_dimensions["G"].width:
-        ws.column_dimensions["G"].width = len(pair_name) + 2
-
-    img = XLImage(f"{wdir}{pair_name} {chrom}.png")
-    if cousins:
-        # Scale image if working with cousins in an existing file
-        img.width = img.width * im_width / dplot_len
-        if fflag[chrom]:
-            next_line = find_next_line(ws, 7, 3)
-            fflag[chrom] = False
-        else:
-            next_line = find_next_line(ws, 7, 2)
-    else:
-        # Normal sibling placement (offset by 2 rows from previous)
-        next_line = 3 if q == 0 else find_next_line(ws, 7, 2)
-
-    ws.add_image(img, ws.cell(next_line, 8).coordinate)
-    cell = ws.cell(next_line, 7)
-    cell.value, cell.alignment = pair_name, Alignment(horizontal="center")
 
 def format_sheet(ws):
     """Sets standard column widths and freezes panes for readability."""
@@ -916,11 +896,11 @@ def add_chroms(ws, col, siblings, auto_rec_pnts):
     for color, row in fills:
         ws.cell(row, col + 1).fill = PatternFill("solid", fgColor=color)
 
-def delete_images(wdir):
-    """Clean up: removes temporary .png files generated during the run."""
-    for f in os.listdir(wdir):
-        if f.endswith(".png"):
-            os.remove(os.path.join(wdir, f))
+def delete_images(paths):
+    """Remove only this run's generated images, preserving unrelated PNGs."""
+    for path in paths:
+        if os.path.exists(path):
+            os.remove(path)
 
 def ensure_visible_worksheet(wb):
     """Guarantee openpyxl can save by keeping at least one visible worksheet."""
@@ -986,7 +966,7 @@ def export_segments(segments, working_directory, excel_file_name, run_parameters
     # DNA Painter expects Chr/Start/End required, cM/SNPs/Match optional. Only
     # HIR is exported: DNA Painter paints DNA shared with a match, and an FIR
     # region is a property of a sibling pair rather than a segment to paint.
-    painter = table[table["Type"] == "HIR"][["Chr", "Start", "End", "cM", "SNPs", "Pair"]].copy()
+    painter = table.loc[table["Type"] == "HIR", ["Chr", "Start", "End", "cM", "SNPs", "Pair"]].copy()
     painter.columns = ["Chr", "Start Position", "End Position", "cM", "SNPs", "Match"]
     painter_path = f"{base}_dnapainter.csv"
     painter.to_csv(painter_path, index=False)
@@ -1012,23 +992,23 @@ def export_segments(segments, working_directory, excel_file_name, run_parameters
 
 if __name__ == "__main__":
     start_time = time.time()
+    print(f"UNKNOWN_SNPS = {UNKNOWN_SNPS}", flush=True)
     FILES_PATH, WORKING_DIRECTORY, MAP_PATH = map(os.path.normpath, [FILES_PATH, WORKING_DIRECTORY, MAP_PATH])
     wdir = WORKING_DIRECTORY + "/"
 
     # Load or create the Excel workbook
     xlname = os.path.join(wdir, f"{EXCEL_FILE_NAME}.xlsx")
-    wb = load_workbook(xlname) if COUSINS else Workbook()
-    if not COUSINS:
-        del wb["Sheet"]
-    else:
-        chroms = [c for c in wb.sheetnames if c.startswith("Chr")]
-        ws0 = wb[chroms[0]]
+    saved_layouts, last_rows = read_layouts(xlname) if COUSINS else ({}, {})
+    if not COUSINS and os.path.exists(xlname):
+        raise FileExistsError('Choose a new EXCEL_FILE_NAME to preserve the existing workbook')
+    wb = Workbook()
+    del wb['Sheet']
 
     # Pre-flight check: ensure all requested individuals have DNA files
     if not COUSINS:
         individuals = list(set(SIBLINGS) | set(PHASED_FILES) | set(EVIL_TWINS) | set(COUSINS))
     else:
-        SIBLINGS = [str(ws0.cell(i,7).value) for i in range(1, ws0.max_row + 1) if ws0.cell(i,7).value and '-' not in str(ws0.cell(i,7).value) and ws0.cell(i,7).value != 'Column Width']
+        SIBLINGS = next(iter(saved_layouts.values()))['siblings']
         individuals = list(set(SIBLINGS) | set(COUSINS))
     missing_individuals = [ind for ind in individuals if isinstance(ind, str) and not any(ind + "_raw" in f for f in os.listdir(FILES_PATH))]
     if missing_individuals:
@@ -1080,10 +1060,11 @@ if __name__ == "__main__":
 
     # Setup comparison pairs based on config
     if COUSINS:
-        RESOLUTION, ARP_TOLERANCE, mode = ws0.cell(1,1).value, ws0.cell(2,1).value, ws0.cell(4,1).value
-        LINEAR_CHROMOSOME, CHROM_TRUE_SIZE, AUTO_REC_PNTS = (mode == 3), (mode == 2), (ws0.cell(5,1).value == 1)
+        requested_mode = 'cm' if LINEAR_CHROMOSOME else 'bp'
+        if any(layout['mode'] != requested_mode for layout in saved_layouts.values()):
+            raise ValueError('Cousin graphics must use the reference workbook\'s saved cM/BP mode')
         match_pairs = [(s, c) for s in SIBLINGS for c in COUSINS if s != c]
-        CHROMOSOMES = [int(c[3:]) for c in chroms]
+        CHROMOSOMES = CHROMOSOMES or [int(c[3:]) for c in saved_layouts]
     else:
         # Generate combinations for Sibling pairs and Phased files
         match_pairs = list(combinations(SIBLINGS, 2)) + list(combinations(PHASED_FILES, 2))
@@ -1091,14 +1072,17 @@ if __name__ == "__main__":
             for etw in EVIL_TWINS:
                 if sib not in etw:
                     match_pairs.append((sib, etw))
-        if LINEAR_CHROMOSOME:
-            AUTO_REC_PNTS = False
 
     config_params = {
         'HIR_CUTOFF': HIR_CUTOFF, 'FIR_CUTOFF': FIR_CUTOFF, 'X_HIR_CUTOFF': X_HIR_CUTOFF, 'X_FIR_CUTOFF': X_FIR_CUTOFF,
         'HIR_SNP_MIN': HIR_SNP_MIN, 'FIR_SNP_MIN': FIR_SNP_MIN, 'MM_DIST': MM_DIST, 'NO_CALL': NO_CALL,
+        'UNKNOWN_SNPS': UNKNOWN_SNPS,
         'REPAIR_FILES': REPAIR_FILES, 'MERGE_FILES': MERGE_FILES, 'RESOLUTION': RESOLUTION, 'SCALE_ON': SCALE_ON,
-        'CHROM_TRUE_SIZE': CHROM_TRUE_SIZE, 'LINEAR_CHROMOSOME': LINEAR_CHROMOSOME, 'WORKING_DIRECTORY': WORKING_DIRECTORY
+        'CHROM_TRUE_SIZE': CHROM_TRUE_SIZE, 'LINEAR_CHROMOSOME': LINEAR_CHROMOSOME, 'WORKING_DIRECTORY': WORKING_DIRECTORY,
+        'AUTO_REC_PNTS': AUTO_REC_PNTS, 'AUTO_RP_ASSIGN': AUTO_RP_ASSIGN, 'ARP_TOLERANCE': ARP_TOLERANCE,
+        'COUSINS': COUSINS, 'SAVED_LAYOUTS': saved_layouts,
+        'REFERENCE_CM': float(dmap_source.loc[dmap_source['Chromosome'] == 1, 'cM'].max()
+                              - dmap_source.loc[dmap_source['Chromosome'] == 1, 'cM'].min())
     }
 
     chrom_list = [int(c) for c in CHROMOSOMES] if CHROMOSOMES else list(range(1, 24))
@@ -1108,7 +1092,7 @@ if __name__ == "__main__":
     # region is measured against a boundary value. Warn per chromosome instead of
     # letting a silently shortened cM length reach an output table.
     for c in chrom_list:
-        chrom_map = dmap_source[dmap_source["Chromosome"] == c].sort_values("Position")["Position"].values
+        chrom_map = dmap_source.loc[dmap_source["Chromosome"] == c].sort_values("Position")["Position"].values
         loaded = np.concatenate([
             dna.loc[dna['chromosome'] == c, 'position'].values
             for dna in worker_dna_cache.values() if dna is not None
@@ -1117,11 +1101,12 @@ if __name__ == "__main__":
         if coverage_warning:
             print(f"[VP_MAP_WARNING] {coverage_warning}", flush=True)
 
+    layouts, generated_images = {}, []
     # STEP 4: Parallel Processing Loop
     with ThreadPoolExecutor(max_workers=multiprocessing.cpu_count()) as executor:
         futures = {executor.submit(thread_chromosome, c, match_pairs, individuals, FILES_PATH,
-                   dmap_source[dmap_source["Chromosome"] == c].sort_values("Position")["Position"].values,
-                   dmap_source[dmap_source["Chromosome"] == c].sort_values("Position")["cM"].values,
+                   dmap_source.loc[dmap_source["Chromosome"] == c].sort_values("Position")["Position"].values,
+                   dmap_source.loc[dmap_source["Chromosome"] == c].sort_values("Position")["cM"].values,
                    chr_lens[c-1], SIBLINGS, config_params): c for c in chrom_list}
 
         chromosome_results = {}
@@ -1141,47 +1126,56 @@ if __name__ == "__main__":
             print(f"Chromosome {chrom} now merging into Excel...", flush=True)
 
             # Select or create the worksheet for this chromosome
-            if COUSINS:
-                ws = wb[f"Chr{chrom}"]
-                ws_images = cast(list[Any], getattr(ws, "_images", []))
-                im_width, last_col = (ws_images[1].width if len(ws_images) > 1 else 100), ws.max_column - 1
-            else:
-                ws = wb.create_sheet(f"Chr{chrom}")
+            ws = wb.create_sheet(f'Chr{chrom}')
+            layout = res['layout']
+            layouts[ws.title] = layout
+            generated_images.extend(res['generated_images'])
+            if not COUSINS:
                 ws.cell(1,1).value, ws.cell(2,1).value = RESOLUTION, ARP_TOLERANCE
                 ws.cell(4,1).value = 3 if LINEAR_CHROMOSOME else (2 if CHROM_TRUE_SIZE else 1)
                 if AUTO_REC_PNTS:
                     ws.cell(5,1).value = 1
-                im_width = 0
 
             ws.freeze_panes = f"{cl(cs(FREEZE_COLUMN)+1)}1"
             format_sheet(ws)
+            last_col = 8+len(layout['widths'])
+            if not COUSINS:
+                set_columns(ws, layout, SCALE_ON)
+            else:
+                base_row = last_rows[ws.title]+3
+                if base_row+len(res['pair_images'])*2+sum(len(dx)+len(ds)+6 for _, dx, ds in res['tables']) > 1048576:
+                    raise ValueError('Cousin append exceeds Excel row limit')
+                ws.cell(base_row, 2, 'Cousin comparisons')
 
             # Write data tables and images to Excel
             for p_name, dx, ds in res['tables']:
                 paste_tables(ws, dx, ds, p_name, FIR_TABLES, SHOW_NO_MATCHES)
                 collected_segments.append((chrom, p_name, dx, ds))
                 
-            fflag = [True] * 24
-
             for q, (p_name, dplot_len) in enumerate(res['pair_images']):
-                paste_image_main(fflag, ws, p_name, chrom, q, wdir, COUSINS, SCALE_ON, SHOW_NO_MATCHES, res['dxtot_pairs'], im_width, dplot_len)
+                if not SHOW_NO_MATCHES and p_name not in res['dxtot_pairs']:
+                    continue
+                row = (base_row if COUSINS else 3)+q*2
+                ws.cell(row, 7, p_name).alignment = Alignment(horizontal='center')
+                if not COUSINS:
+                    ws.column_dimensions['G'].width = max(ws.column_dimensions['G'].width, len(p_name)+2)
+                add_image(ws, f'{wdir}{p_name} {chrom}.png', row, layout)
+            if SCALE_ON and not COUSINS:
+                add_image(ws, f'{wdir}scale {chrom}.png', 1, layout)
                
 
             # Post-processing: Add Recombination Points and Formatting
             if not COUSINS:
                 if AUTO_REC_PNTS:
-                    rps_list, rnames_list, dplot_len = res['arp_info']
-                    last_col = do_arp_main(ws, rps_list, rnames_list, dplot_len, SIBLINGS, AUTO_RP_ASSIGN, RESOLUTION, SCALE_FACTOR, ARP_TOLERANCE)
+                    add_rp_labels(ws, layout, res['rp_labels'], SIBLINGS)
                     line_cell = ws.cell(3, 1)
                     if isinstance(line_cell, Cell):
                         line_cell.value = last_col
                     add_chroms(ws, last_col, SIBLINGS, AUTO_REC_PNTS)
                     add_borders(ws, last_col)
                 else:
-                    add_chroms(ws, 50, SIBLINGS, AUTO_REC_PNTS)
-                    add_borders(ws, 50)
-            else:
-                add_borders(ws, last_col if AUTO_REC_PNTS else 50)
+                    add_chroms(ws, last_col, SIBLINGS, AUTO_REC_PNTS)
+                    add_borders(ws, last_col)
 
     # Sort worksheets in numeric chromosome order (Chr1, Chr2, ..., Chr23).
     def _sheet_sort_key(title):
@@ -1203,12 +1197,22 @@ if __name__ == "__main__":
             'x_hir_cutoff': X_HIR_CUTOFF, 'x_fir_cutoff': X_FIR_CUTOFF,
             'hir_snp_min': HIR_SNP_MIN, 'fir_snp_min': FIR_SNP_MIN,
             'mm_dist': MM_DIST, 'no_call': NO_CALL, 'repair_files': REPAIR_FILES,
+            'unknown_snps': UNKNOWN_SNPS,
             'merge_files': MERGE_FILES,
         })
     
     ensure_visible_worksheet(wb)
-    wb.save(xlname)
-    delete_images(wdir)
+    if COUSINS:
+        append_workbook(xlname, wb)
+    else:
+        from io import BytesIO
+        import zipfile
+        write_layouts(wb, layouts)
+        buffer = BytesIO()
+        wb.save(buffer)
+        with zipfile.ZipFile(buffer) as archive:
+            write_archive(xlname, {name: archive.read(name) for name in archive.namelist()})
+    delete_images(generated_images)
     total_time = time.time() - start_time
     print(f"\nTotal elapsed time = {total_time//60:.0f} min {total_time % 60: .0f} sec.", flush=True)
     print("\nFinished", flush=True)
