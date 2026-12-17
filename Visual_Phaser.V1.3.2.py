@@ -27,7 +27,7 @@ import multiprocessing
 import threading
 from openpyxl.cell.cell import Cell
 from vp_graphics import make_layout, chromosome_image, scale_image, set_columns, add_image, add_rp_labels
-from vp_workbook import write_layouts, read_layouts, append_workbook, write_archive
+from vp_workbook import write_layouts, read_cousin_layouts, append_workbook, write_archive
 
 def _load_runtime_config_module():
     """Load config from VP_CONFIG_PATH/argv when provided, else VP_configV1."""
@@ -696,9 +696,11 @@ def pair_visual_coverage(dna1, dna2, merged, chrom):
     merged = merged.loc[merged['chromosome'] == chrom]
     invalid = [bp for dna in (dna1, dna2)
                for chromosome, bp in dna.attrs.get('missing_coverage', []) if chromosome == chrom]
+    # Kit-specific SNPs are not failed comparisons: different array designs
+    # routinely interleave them with shared markers. Only explicit no-calls
+    # and long gaps between actual pair observations mask the segment band.
     positions = np.unique(np.concatenate([
-        dna1.loc[dna1['chromosome'] == chrom, 'position'].to_numpy(),
-        dna2.loc[dna2['chromosome'] == chrom, 'position'].to_numpy(),
+        merged['position'].to_numpy(),
         np.asarray(invalid, dtype=np.int64)]))
     alleles = merged.loc[:, ['allele1_1', 'allele2_1', 'allele1_2', 'allele2_2']]
     called = alleles.isin(['A', 'C', 'G', 'T']).all(axis=1)
@@ -998,7 +1000,7 @@ if __name__ == "__main__":
 
     # Load or create the Excel workbook
     xlname = os.path.join(wdir, f"{EXCEL_FILE_NAME}.xlsx")
-    saved_layouts, last_rows = read_layouts(xlname) if COUSINS else ({}, {})
+    saved_layouts, last_rows, graphic_rows = read_cousin_layouts(xlname) if COUSINS else ({}, {}, {})
     if not COUSINS and os.path.exists(xlname):
         raise FileExistsError('Choose a new EXCEL_FILE_NAME to preserve the existing workbook')
     wb = Workbook()
@@ -1143,7 +1145,9 @@ if __name__ == "__main__":
                 set_columns(ws, layout, SCALE_ON)
             else:
                 base_row = last_rows[ws.title]+3
-                if base_row+len(res['pair_images'])*2+sum(len(dx)+len(ds)+6 for _, dx, ds in res['tables']) > 1048576:
+                graphic_row = graphic_rows[ws.title]
+                if max(base_row+sum(len(dx)+len(ds)+6 for _, dx, ds in res['tables']),
+                       graphic_row+len(res['pair_images'])*2) > 1048576:
                     raise ValueError('Cousin append exceeds Excel row limit')
                 ws.cell(base_row, 2, 'Cousin comparisons')
 
@@ -1152,10 +1156,12 @@ if __name__ == "__main__":
                 paste_tables(ws, dx, ds, p_name, FIR_TABLES, SHOW_NO_MATCHES)
                 collected_segments.append((chrom, p_name, dx, ds))
                 
-            for q, (p_name, dplot_len) in enumerate(res['pair_images']):
+            image_row = graphic_row if COUSINS else 3
+            for p_name, dplot_len in res['pair_images']:
                 if not SHOW_NO_MATCHES and p_name not in res['dxtot_pairs']:
                     continue
-                row = (base_row if COUSINS else 3)+q*2
+                row = image_row
+                image_row += 2
                 ws.cell(row, 7, p_name).alignment = Alignment(horizontal='center')
                 if not COUSINS:
                     ws.column_dimensions['G'].width = max(ws.column_dimensions['G'].width, len(p_name)+2)

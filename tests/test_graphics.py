@@ -103,7 +103,8 @@ def make_inputs(folder):
 
 
 def run_engine(folder, inputs, output, maps, name, cm, cousins=False, chroms=(1, 2),
-               resolution=1, tolerance_kb=750, unknown_snps=None, save_segments=False):
+               resolution=1, tolerance_kb=750, unknown_snps=None, save_segments=False,
+               show_no_matches=True):
     config = folder/(name+'_config.py')
     config.write_text('\n'.join([
         'from VP_configV1 import *',
@@ -116,7 +117,8 @@ def run_engine(folder, inputs, output, maps, name, cm, cousins=False, chroms=(1,
         'RESOLUTION = '+repr(resolution), 'AUTO_REC_PNTS = True',
         'ARP_TOLERANCE = '+repr(tolerance_kb), 'AUTO_RP_ASSIGN = True',
         'HIR_CUTOFF = 1', 'FIR_CUTOFF = 1', 'HIR_SNP_MIN = 10', 'FIR_SNP_MIN = 10',
-        'REPAIR_FILES = False', 'SHOW_NO_MATCHES = True', 'SAVE_SEG_FILES = '+repr(save_segments),
+        'REPAIR_FILES = False', 'SHOW_NO_MATCHES = '+repr(show_no_matches),
+        'SAVE_SEG_FILES = '+repr(save_segments),
     ]), encoding='utf-8')
     result = subprocess.run([sys.executable, str(ROOT/'Visual_Phaser.V1.3.2.py'), str(config)],
                             cwd=ROOT, capture_output=True, text=True, timeout=120)
@@ -248,8 +250,9 @@ def test_raw_missing_coverage_survives_loading_and_does_not_change_genetics(tmp_
     merged = pd.merge(cache['A'], cache['B'], on=['rsid', 'chromosome', 'position'],
                       suffixes=('_1', '_2'))
     positions, observed = vp.pair_visual_coverage(cache['A'], cache['B'], merged, 1)
-    for bp in [2000000, 2100000, 2200000]:
+    for bp in [2000000, 2100000]:
         assert not observed[np.searchsorted(positions, bp)]
+    assert 2200000 not in positions  # Untyped in one kit, not an explicit no-call.
     assert observed[np.searchsorted(positions, 2300000)]
 
     monkeypatch.setattr(vp, 'worker_dna_cache', cache)
@@ -277,6 +280,44 @@ def test_raw_missing_coverage_survives_loading_and_does_not_change_genetics(tmp_
         assert pair == old_pair
         pd.testing.assert_frame_equal(hir, old_hir)
         pd.testing.assert_frame_equal(fir, old_fir)
+
+
+@pytest.mark.parametrize('cm', [False, True])
+def test_cousin_hir_and_nonmatch_bands_survive_different_marker_sets(tmp_path, cm):
+    inputs, output, maps = make_inputs(tmp_path)
+    path = inputs/'A_raw_dna.txt'
+    a = pd.read_csv(path, sep='\t')
+    a['allele1'], a['allele2'] = 'A', 'A'
+    a.to_csv(path, sep='\t', index=False)
+    path = inputs/'X_raw_dna.txt'
+    cousin = pd.read_csv(path, sep='\t')
+    cousin['allele1'] = np.where(cousin['position'].between(3000000, 4999999), 'G', 'A')
+    cousin['allele2'] = 'G'
+    cousin = cousin.loc[(cousin['position']-1000000) % 20000 == 0].copy()
+    extra = cousin.copy()
+    extra['position'] += 5000
+    extra['rsid'] += '_other_array'
+    pd.concat([cousin, extra]).sort_values(['chromosome', 'position']).to_csv(path, sep='\t', index=False)
+
+    path = run_engine(tmp_path, inputs, output, maps, 'reference', cm, chroms=(1,), resolution=5)
+    run_engine(tmp_path, inputs, output, maps, 'reference', cm, cousins=True,
+               chroms=(1,), resolution=5, save_segments=True)
+    layout = read_layouts(path)[0]['Chr1']
+    wb = load_workbook(path)
+    try:
+        ws = wb['Chr1']
+        row = next(cell.row for cells in ws.iter_rows(min_col=7, max_col=7)
+                   for cell in cells if cell.value == 'A-X')
+        graphic = next(im for im in getattr(ws, '_images') if im.anchor._from.row+1 == row)
+        with Image.open(BytesIO(graphic._data())) as image:
+            assert image.getpixel((int(x_position(2000000, layout)), 27)) == (0, 0, 255)
+            assert image.getpixel((int(x_position(4000000, layout)), 27)) == (0, 0, 0)
+    finally:
+        wb.close()
+    segments = json.loads((output/'reference_segments.json').read_text())['segments']
+    hir = [s for s in segments if s['Pair'] == 'A-X' and s['Type'] == 'HIR']
+    assert any(s['Start'] <= 2000000 <= s['End'] for s in hir)
+    assert not any(s['Start'] <= 4000000 <= s['End'] for s in hir)
 
 
 def test_physical_rp_grouping_uses_bp_distances_and_labels_shared_kit(vp):
@@ -385,6 +426,78 @@ def test_cousin_append_preserves_manual_cells_other_sheets_and_custom_parts(tmp_
         assert sum(row > 90 for row in rows) == 3
     finally:
         wb.close()
+
+
+def test_cousin_graphics_follow_column_g_instead_of_long_left_tables(tmp_path):
+    inputs, output, maps = make_inputs(tmp_path)
+    path = run_engine(tmp_path, inputs, output, maps, 'reference', True, chroms=(1,))
+    wb = load_workbook(path)
+    ws = wb['Chr1']
+    last_label = max(row[0].row for row in ws.iter_rows(min_col=7, max_col=7) if row[0].value is not None)
+    first_row = last_label+3
+    # Extend only the table area. Graphics should still start at the upstream row.
+    ws['C120'] = 'manual table note'
+    ws['C120'].comment = Comment('keep this table note', 'synthetic tester')
+    old_cells = {(cell.row, cell.column): cell.value
+                 for row in ws.iter_rows(max_col=6) for cell in row if cell.value is not None}
+    wb.save(path)
+    wb.close()
+    run_engine(tmp_path, inputs, output, maps, 'reference', True, cousins=True, chroms=(1,))
+    wb = load_workbook(path)
+    try:
+        ws = wb['Chr1']
+        assert [ws.cell(first_row+2*i, 7).value for i in range(3)] == ['A-X', 'B-X', 'C-X']
+        rows = [im.anchor._from.row+1 for im in getattr(ws, '_images')]
+        assert rows[-3:] == [first_row, first_row+2, first_row+4]
+        for (row, col), value in old_cells.items():
+            assert ws.cell(row, col).value == value
+        assert ws['C120'].comment.text == 'keep this table note'
+    finally:
+        wb.close()
+    # A second append follows the last cousin label, with the same three-row gap.
+    run_engine(tmp_path, inputs, output, maps, 'reference', True, cousins=True, chroms=(1,))
+    wb = load_workbook(path)
+    try:
+        assert wb['Chr1'].cell(first_row+7, 7).value == 'A-X'
+    finally:
+        wb.close()
+
+
+def test_hidden_no_match_tracks_do_not_leave_extra_graphic_rows(tmp_path):
+    inputs, output, maps = make_inputs(tmp_path)
+    for kit, genotype in [('B', 'G'), ('X', 'A')]:
+        path = inputs/(kit+'_raw_dna.txt')
+        frame = pd.read_csv(path, sep='\t')
+        frame['allele1'], frame['allele2'] = genotype, genotype
+        frame.to_csv(path, sep='\t', index=False)
+    path = run_engine(tmp_path, inputs, output, maps, 'reference', False, chroms=(1,))
+    run_engine(tmp_path, inputs, output, maps, 'reference', False, cousins=True,
+               chroms=(1,), show_no_matches=False)
+    wb = load_workbook(path)
+    try:
+        ws = wb['Chr1']
+        matches = [(cell.row, cell.value) for row in ws.iter_rows(min_col=7, max_col=7)
+                   for cell in row if isinstance(cell.value, str) and cell.value.endswith('-X')]
+        assert [name for _, name in matches] == ['A-X', 'C-X']
+        first, second = matches[0][0], matches[1][0]
+        assert first is not None and second is not None
+        assert second-first == 2
+    finally:
+        wb.close()
+
+
+def test_cell_collision_rejects_append_without_modifying_workbook(tmp_path):
+    old, addition = Workbook(), Workbook()
+    ws, extra = old.active, addition.active
+    assert ws is not None and extra is not None
+    ws.title = extra.title = 'Chr1'
+    ws['G22'], extra['G22'] = 'manual graphic note', 'new cousin'
+    path = tmp_path/'collision.xlsx'
+    old.save(path)
+    before = path.read_bytes()
+    with pytest.raises(ValueError, match='existing worksheet cell: G22'):
+        append_workbook(path, addition)
+    assert path.read_bytes() == before
 
 
 def test_failed_append_is_transactional(tmp_path, monkeypatch):

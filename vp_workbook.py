@@ -88,7 +88,7 @@ def write_layouts(wb, layouts):
     ws.sheet_state = 'veryHidden'
 
 
-def read_layouts(path):
+def _read_layout_details(path):
     wb = load_workbook(path, read_only=True)
     try:
         if META not in wb.sheetnames:
@@ -100,10 +100,29 @@ def read_layouts(path):
     with zipfile.ZipFile(path) as archive:
         parts = {name: archive.read(name) for name in archive.namelist()}
     mapping = sheets(parts)
+    graphic_rows = {}
     for name, layout in layouts.items():
         if layout.get('version') != 1 or layout.get('mode') not in ('bp', 'cm'):
             raise ValueError('Unsupported saved graphic layout')
         root = ET.fromstring(parts[mapping[name]])
+        graphic_rows[name] = 3
+        for row in child(root, 'sheetData'):
+            for cell in row:
+                reference = attr(cell, 'r')
+                col = column_index_from_string(re.sub(r'\d', '', reference))
+                number = int(re.sub(r'\D', '', reference))
+                if col >= 7:
+                    # Labels/content get the upstream three-row separation.
+                    # Empty styled cells still occupy space, but border-only
+                    # rows below Column Width must not add another two rows.
+                    padding = 3 if len(cell) else 1
+                    graphic_rows[name] = max(graphic_rows[name], number+padding)
+        merged = root.find(q('mergeCells'))
+        if merged is not None:
+            for region in merged:
+                end = attr(region, 'ref').split(':')[-1]
+                if column_index_from_string(re.sub(r'\d', '', end)) >= 7:
+                    graphic_rows[name] = max(graphic_rows[name], int(re.sub(r'\D', '', end))+1)
         cols = root.find(q('cols'))
         widths = list(layout['widths'])
         if cols is not None:
@@ -122,6 +141,7 @@ def read_layouts(path):
             drawing_root = ET.fromstring(parts[resolve(mapping[name], target)])
             for row in drawing_root.iter(q('row', D)):
                 last_rows[name] = max(last_rows[name], int(row.text or '0')+3)
+                graphic_rows[name] = max(graphic_rows[name], int(row.text or '0')+3)
             # User pictures can have a one-cell anchor plus an explicit height.
             # Account for that height before choosing the first appended row.
             row_heights = {int(attr(row, 'r'))-1: float(row.get('ht', '15'))
@@ -145,7 +165,18 @@ def read_layouts(path):
                     height -= max(.1, row_heights.get(row, default_height))
                     row += 1
                 last_rows[name] = max(last_rows[name], row+3)
+                graphic_rows[name] = max(graphic_rows[name], row+3)
+    return layouts, last_rows, graphic_rows
+
+
+def read_layouts(path):
+    layouts, last_rows, _ = _read_layout_details(path)
     return layouts, last_rows
+
+
+def read_cousin_layouts(path):
+    """Return separate table extents and first available graphic rows."""
+    return _read_layout_details(path)
 
 
 def merge_styles(old_data, new_data):
@@ -195,7 +226,7 @@ def merge_styles(old_data, new_data):
 
 
 def append_workbook(path, additions):
-    """Only newly generated cousin rows/images are serialized by openpyxl."""
+    """Merge new cousin cells/images without resaving the original workbook."""
     source = BytesIO()
     additions.save(source)
     with zipfile.ZipFile(source) as archive:
@@ -211,17 +242,28 @@ def append_workbook(path, additions):
         target = old_sheets[name]
         root, extra = ET.fromstring(old[target]), ET.fromstring(new[part])
         data = child(root, 'sheetData')
-        occupied = {row.get('r') for row in data}
+        occupied = {row.get('r'): row for row in data}
         for row in child(extra, 'sheetData'):
-            if row.get('r') in occupied:
-                raise ValueError('Cousin append would overwrite an existing worksheet row')
+            destination = occupied.get(row.get('r'))
+            existing_cells = {cell.get('r') for cell in destination} if destination is not None else set()
             for cell in row:
+                if cell.get('r') in existing_cells:
+                    raise ValueError('Cousin append would overwrite an existing worksheet cell: '+attr(cell, 'r'))
                 if 's' in cell.attrib:
                     cell.set('s', str(styles[int(attr(cell, 's'))]))
-            data.append(deepcopy(row))
+            if destination is None:
+                data.append(deepcopy(row))
+            else:
+                for key, value in row.attrib.items():
+                    if key not in destination.attrib:
+                        destination.set(key, value)
+                for cell in row:
+                    destination.append(deepcopy(cell))
+                destination[:] = sorted(destination, key=lambda c: column_index_from_string(re.sub(r'\d', '', attr(c, 'r'))))
+        data[:] = sorted(data, key=lambda row: int(attr(row, 'r')))
         dimension = root.find(q('dimension'))
         if dimension is not None:
-            # Preserve old left/top extents; appended rows are below all old data.
+            # Preserve old extents; graphics may share rows with left-hand tables.
             old_end = attr(dimension, 'ref').split(':')[-1]
             new_end = attr(child(extra, 'dimension'), 'ref').split(':')[-1]
             col = max(column_index_from_string(re.sub(r'\d', '', x)) for x in (old_end, new_end))

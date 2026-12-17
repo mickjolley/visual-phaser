@@ -88,6 +88,10 @@
      regions remain grey. RPs can be displayed in either mode.
    - New references save their genomic layout for offline cousin appends.
      Appends preserve existing manual cells and unrelated workbook parts.
+     Cousin graphics follow the existing column-G labels with the upstream
+     three-row gap, then two-row spacing between visible comparisons. Long tables
+     on the left do not move the graphics down; manual content or pictures in the
+     graphic area are avoided. New segment tables append below existing data.
      Legacy workbooks without this layout require a new sibling reference;
      their genomic transform is never guessed. Use a new EXCEL_FILE_NAME when
      creating a reference, so an existing workbook is preserved.
@@ -120,9 +124,10 @@
        - Blue Bar: Confirmed HIR segment.
        - Orange Bar: Confirmed FIR segment.
        - Black: Observed coverage without a reported HIR/FIR segment.
-       - Grey: Missing pair coverage, including partial no-calls, markers absent
-         from either kit, and gaps over 1 Mb. Intervals adjacent to a missing
-         observation are grey; very short gaps may be below display resolution.
+       - Grey: Missing pair coverage, including partial no-calls, filtered invalid
+         calls, and gaps over 1 Mb between shared markers. A SNP typed in only one
+         kit does not by itself create a grey gap. Intervals adjacent to an explicit
+         missing call are grey; very short gaps may be below display resolution.
 
   Lower-band coverage is captured before classification and repair. Grey takes
   precedence over blue/orange shading without changing the upper SNP-state band,

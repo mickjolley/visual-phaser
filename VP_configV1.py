@@ -175,6 +175,9 @@ LINUX_FONT_STRING = '*/fonts/truetype/family/DejaVuSerif-Bold.ttf'
 # Save segment files.
 SAVE_SEG_FILES = True
 
+# Opt in to UNKNOWN handling only; existing configs without this use 'legacy'.
+UNKNOWN_SNPS = 'legacy'  # Choose 'improved' to test; segment/RP results may change.
+
 """""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
 You shouldn't have to change the parameters below.
 """""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
@@ -190,7 +193,3 @@ MM_DIST = 1000
 
 # Character assigned to no calls in phased files.
 NO_CALL = 'X'
-
-# Opt in to UNKNOWN handling only; existing configs without this use 'legacy'.
-UNKNOWN_SNPS = 'legacy'  # Choose 'improved' to test; segment/RP results may change.
-
