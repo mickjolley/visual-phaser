@@ -93,8 +93,12 @@
      on the left do not move the graphics down; manual content or pictures in the
      graphic area are avoided. New segment tables append below existing data.
      Legacy workbooks without this layout require a new sibling reference;
-     their genomic transform is never guessed. Use a new EXCEL_FILE_NAME when
-     creating a reference, so an existing workbook is preserved.
+     their genomic transform is never guessed. When creating a reference with an
+     existing filename, the GUI offers Overwrite or Abort (default). Overwrite
+     replaces the entire workbook, including manual edits and cousin additions,
+     only after the replacement is generated and its staged archive is validated.
+     Abort keeps the file unchanged. Console runs require typing OVERWRITE;
+     blank input or EOF aborts. Use a new EXCEL_FILE_NAME to keep both versions.
   ---
 
 5. Software Operation
@@ -158,8 +162,21 @@
   feature attempts to attribute these segments to specific siblings based on matching
   patterns.
 
-  ARP_TOLERANCE sets the minimum physical separation between RP columns in kb
-  (default 750), independently of RESOLUTION and cM/base-pair display mode.
+  ARP_TOLERANCE sets the grouping distance for approximate NIR/HIR transitions
+  in kb (default 750), independently of RESOLUTION and cM/base-pair display mode.
+  Each approximate group spans less than this distance from its first transition;
+  its RP column uses the BP midpoint of the first and last transitions, rounded
+  to the nearest base (half bases round up). A lone transition stays in place.
+  FIR transitions from different pairings sharing one common sibling are grouped
+  within the same tolerance, using the first detected FIR coordinate as the RP
+  anchor rather than their midpoint. Two distinct FIR edges from the same pairing
+  are retained, even when close together. Pairings without a common sibling are
+  not grouped as one FIR event. Nearby approximate transitions are absorbed by
+  the FIR group. All FIR segment edges remain unchanged in the graphics and tables.
+  This changes RP
+  placement and column widths only: SNP classification, repair, HIR/FIR segment
+  endpoints and tables are unchanged. Cousin comparisons do not contribute RP
+  candidates, and cousin appends keep the reference's existing RP columns.
   Configs from upstream that specify a pixel tolerance should be updated to the
   desired kb value. AUTO_RP_ASSIGN requires AUTO_REC_PNTS and at least three siblings.
 

@@ -46,8 +46,11 @@ For normalized size it is advised to keep it under 10.
 AUTO_REC_PNTS: Calculate RPs in either cM or base-pair mode. Cousin appends
 preserve the reference workbook's RP columns and saved genomic layout.
 
-ARP_TOLERANCE: Minimum physical separation between RP columns in kb.
+ARP_TOLERANCE: Grouping distance for approximate NIR/HIR RP transitions in kb.
 Default = 750. Independent of RESOLUTION and cM/base-pair display mode.
+Grouped NIR/HIR transitions use their BP midpoint. Nearby FIR transitions from
+different pairings with a common sibling use one RP at the first FIR coordinate.
+FIR edges from the same pairing stay separate; all segment graphics stay unchanged.
 
 AUTO_RP_ASSIGN: Set AUTO_RP_ASSIGN to True if automatic assignment of
 recombination points is desired.
@@ -136,7 +139,7 @@ RESOLUTION = 1
 # Calculate RPs in either display mode. Cousin appends keep the saved columns.
 AUTO_REC_PNTS = True
 
-# Minimum physical RP separation in kb, independent of display resolution.
+# RP grouping distance in kb; FIR groups use the first detected FIR coordinate.
 ARP_TOLERANCE = 750
 
 # Set AUTO_RP_ASSIGN to True if automatic assignment of recombination points is

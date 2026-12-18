@@ -148,7 +148,7 @@ The GUI uses an automatic version detection system to select which Visual_Phaser
 
 ### Quality Settings
 - **RESOLUTION**: Display resolution (1-100)
-- **ARP_TOLERANCE**: Minimum physical RP separation in kb (default 750), independent of display resolution
+- **ARP_TOLERANCE**: RP grouping distance in kb (default 750). NIR/HIR groups use their BP midpoint. Nearby FIR transitions from different pairings with a common sibling use one RP at the first FIR coordinate; same-pair FIR edges remain separate. Independent of display resolution
 - **HIR_CUTOFF**: Minimum HIR segment length (cM)
 - **FIR_CUTOFF**: Minimum FIR segment length (cM)
 - **X_HIR_CUTOFF**: X chromosome HIR cutoff

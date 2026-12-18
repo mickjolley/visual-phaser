@@ -175,7 +175,7 @@ FIELD_DEFINITIONS = {
     'ARP_TOLERANCE': {
         'type': 'int_spin',
         'label': 'ARP Tolerance (kb)',
-        'tooltip': 'Minimum physical RP separation in kb, independent of display resolution. Default: 750.',
+        'tooltip': 'RP grouping distance in kb (default 750). NIR/HIR groups use the midpoint. Nearby FIR edges from different pairings with a common sibling use the first FIR coordinate; same-pair FIR edges stay separate.',
         'min': 0,
         'max': 100000,
         'default': 750,

@@ -25,9 +25,26 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import multiprocessing
 import threading
+import json
 from openpyxl.cell.cell import Cell
 from vp_graphics import make_layout, chromosome_image, scale_image, set_columns, add_image, add_rp_labels
 from vp_workbook import write_layouts, read_cousin_layouts, append_workbook, write_archive
+
+def confirm_reference_overwrite(path):
+    """Ask the GUI (or console) for explicit, per-run replacement permission."""
+    path = os.path.abspath(path)
+    if os.environ.get('VP_GUI_RUN') == '1':
+        print('[VP_OVERWRITE_REQUEST] '+json.dumps(path), flush=True)
+        answer = sys.stdin.readline()
+    else:
+        print('A sibling reference already exists: '+path, flush=True)
+        print('Overwrite replaces the entire workbook, including cousin comparisons and manual edits.', flush=True)
+        try:
+            answer = input('Type OVERWRITE to replace it, or press Enter to abort: ')
+        except EOFError:
+            answer = ''
+    return answer.strip().lower() == 'overwrite'
+
 
 def _load_runtime_config_module():
     """Load config from VP_CONFIG_PATH/argv when provided, else VP_configV1."""
@@ -671,24 +688,57 @@ def get_dplot_optimized(q, dtot, dxtot, dstot, pair_name, chrom_true_size, resol
     return dplot, rps, rnames
 
 def select_rp_boundaries(all_rps, all_rnames, plot_positions, chr_len, tolerance_kb,
-                         assign, siblings):
-    """Group detected transitions by physical distance, independent of image width."""
+                         assign, siblings, transition_types=None):
+    """Center NIR/HIR groups; anchor grouped FIR evidence at a detected FIR edge."""
     tolerance = max(0, tolerance_kb * 1000)
-    candidates = [(int(plot_positions[index]), name)
-                  for index, name in zip(all_rps, all_rnames)
+    types = transition_types if transition_types is not None else ['nir_hir']*len(all_rps)
+    candidates = [(int(plot_positions[index]), name, kind)
+                  for index, name, kind in zip(all_rps, all_rnames, types)
                   if 0 <= index < len(plot_positions) and 0 < plot_positions[index] < chr_len]
-    selected, labels = [], {}
+    definite = sorted({bp for bp, _, kind in candidates if kind == 'fir'})
+    # Different pairings can detect the same sibling's FIR switch at slightly
+    # different coordinates. Group those edges, retaining the first FIR point.
+    # Never merge two distinct edges from the same pair (e.g. a short FIR block).
+    fir_groups: list[tuple[int, set[str], set[str]]] = []
+    for bp in definite:
+        pairs = {name for point, name, kind in candidates if point == bp and kind == 'fir'}
+        common = set.intersection(*(set(name.split('-')) for name in pairs))
+        fir_group = next((item for item in reversed(fir_groups)
+                          if bp-item[0] < max(1, tolerance)
+                          and not (pairs & item[1]) and common & item[2]), None)
+        if fir_group is None:
+            fir_groups.append((bp, pairs, common))
+        else:
+            fir_group[1].update(pairs)
+            fir_group[2].intersection_update(common)
+    anchors = {bp: bp for bp, _, _ in fir_groups}
+    approximate = sorted({bp for bp, _, kind in candidates if kind != 'fir'
+                          and bp >= tolerance
+                          and not any(abs(bp-fixed) < max(1, tolerance) for fixed in definite)})
+    group = []
+    for bp in approximate:
+        if group and bp-group[0] >= max(1, tolerance):
+            anchors[(group[0]+group[-1]+1)//2] = group[0]
+            group = []
+        group.append(bp)
+    if group:
+        anchors[(group[0]+group[-1]+1)//2] = group[0]
+    vote_anchors = {}
     previous = 0
-    for bp in sorted({bp for bp, _ in candidates}):
-        if bp - previous < tolerance:
-            continue
-        previous = bp
-        selected.append(bp)
-        votes = [kit for other, name in candidates if abs(other-bp) < max(1, tolerance)
+    for bp in sorted({bp for bp, _, _ in candidates}):
+        if bp-previous >= tolerance:
+            previous = bp
+        vote_anchors[bp] = previous or bp
+    labels = {}
+    for bp, anchor in sorted(anchors.items()):
+        # Keep the upstream voting window at the original group anchor, so
+        # centering a column alone does not change its sibling assignment.
+        anchor = vote_anchors[anchor]
+        votes = [kit for other, name, _ in candidates if abs(other-anchor) < max(1, tolerance)
                  for kit in name.split('-')]
         if votes and assign and len(siblings) > 2:
             labels[bp] = Counter(votes).most_common(1)[0][0]
-    return selected, labels
+    return sorted(anchors), labels
 
 
 def pair_visual_coverage(dna1, dna2, merged, chrom):
@@ -788,7 +838,7 @@ def thread_chromosome(chrom, match_pairs, individuals, files_path, map_positions
     dtot = dtot.fillna('grey').sort_values('position').reset_index(drop=True)
 
     # Preserve upstream RP detection; draw independently in genomic coordinates.
-    all_rps, all_rnames, pair_images = [], [], []
+    all_rps, all_rnames, all_rtypes, pair_images = [], [], [], []
     wdir = config_params['WORKING_DIRECTORY'] + "/"
     plot_positions = np.array([])
     for q, (pair_name, _, _, _, _, _) in enumerate(tracks):
@@ -796,6 +846,9 @@ def thread_chromosome(chrom, match_pairs, individuals, files_path, map_positions
             config_params['CHROM_TRUE_SIZE'], config_params['RESOLUTION'], False, chr_len, siblings)
         all_rps.extend(rps)
         all_rnames.extend(rnames)
+        bars = dplot['bar'].to_numpy()
+        all_rtypes.extend('fir' if 'orange' in (bars[index-1], bars[index]) else 'nir_hir'
+                          for index in rps)
         plot_positions = dplot['position'].to_numpy()
     last_dplot_len = len(plot_positions)
     layout = config_params.get('SAVED_LAYOUTS', {}).get('Chr%s' % chrom)
@@ -804,7 +857,7 @@ def thread_chromosome(chrom, match_pairs, individuals, files_path, map_positions
         selected = []
         if config_params['AUTO_REC_PNTS']:
             selected, labels = select_rp_boundaries(all_rps, all_rnames, plot_positions,
-                chr_len, config_params['ARP_TOLERANCE'], config_params['AUTO_RP_ASSIGN'], siblings)
+                chr_len, config_params['ARP_TOLERANCE'], config_params['AUTO_RP_ASSIGN'], siblings, all_rtypes)
         width = 1000 * config_params['RESOLUTION']
         if config_params['CHROM_TRUE_SIZE']:
             factor = ((float(map_cms[-1])-float(map_cms[0]))/config_params['REFERENCE_CM']
@@ -1001,8 +1054,30 @@ if __name__ == "__main__":
     # Load or create the Excel workbook
     xlname = os.path.join(wdir, f"{EXCEL_FILE_NAME}.xlsx")
     saved_layouts, last_rows, graphic_rows = read_cousin_layouts(xlname) if COUSINS else ({}, {}, {})
+    if COUSINS:
+        requested_mode = 'cm' if LINEAR_CHROMOSOME else 'bp'
+        if any(layout['mode'] != requested_mode for layout in saved_layouts.values()):
+            saved_modes = {layout['mode'] for layout in saved_layouts.values()}
+            names = {'cm': 'cM', 'bp': 'base-pair'}
+            message = [
+                'Cousin comparisons cannot be added because the chromosome scales differ.',
+                'Reference workbook: '+os.path.normpath(xlname),
+                'Saved scale: '+', '.join(names[mode] for mode in sorted(saved_modes))+'.',
+                'Selected scale: '+names[requested_mode]+' (LINEAR_CHROMOSOME = '+str(LINEAR_CHROMOSOME)+').',
+            ]
+            if len(saved_modes) == 1:
+                required = 'True' if 'cm' in saved_modes else 'False'
+                message.append('Set LINEAR_CHROMOSOME = '+required+' in the configuration, save it, and run again.')
+            else:
+                message.append('This reference contains mixed scales. Use separate reference workbooks for each scale.')
+            message.append('To use a different scale, create a new sibling reference with a new output filename. The existing workbook has not been changed.')
+            for line in message:
+                print('[VP_CONFIG_ERROR] '+line, flush=True)
+            sys.exit(2)
     if not COUSINS and os.path.exists(xlname):
-        raise FileExistsError('Choose a new EXCEL_FILE_NAME to preserve the existing workbook')
+        if not confirm_reference_overwrite(xlname):
+            print('[VP_RUN_ABORTED] Run aborted. The existing workbook has not been changed.', flush=True)
+            sys.exit(0)
     wb = Workbook()
     del wb['Sheet']
 
@@ -1062,9 +1137,6 @@ if __name__ == "__main__":
 
     # Setup comparison pairs based on config
     if COUSINS:
-        requested_mode = 'cm' if LINEAR_CHROMOSOME else 'bp'
-        if any(layout['mode'] != requested_mode for layout in saved_layouts.values()):
-            raise ValueError('Cousin graphics must use the reference workbook\'s saved cM/BP mode')
         match_pairs = [(s, c) for s in SIBLINGS for c in COUSINS if s != c]
         CHROMOSOMES = CHROMOSOMES or [int(c[3:]) for c in saved_layouts]
     else:

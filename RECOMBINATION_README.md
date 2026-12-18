@@ -1,0 +1,180 @@
+# Interpreting Recombination in Sibling and Cousin Data
+
+This guide explains the genetic principles used to interpret recombination points in sibling and cousin comparisons. It distinguishes biological constraints from statistical expectations and practical rules for interpreting imperfect DNA test data.
+
+The sibling rules below apply primarily to autosomal data from full siblings whose parents are unrelated. Related parents, pedigree collapse, structural variation, and other complex circumstances can require a different interpretation. Sex chromosomes require separate inheritance rules.
+
+## Inheritance and recombination
+
+Each person inherits one copy of each autosome from each parent. Each transmitted copy can be a mosaic of the parent's two copies, which came from that person's grandparents.
+
+A crossover switches the grandparental source along a transmitted chromosome. Maternal and paternal inheritance must be considered separately. A recombination point inferred in a child's DNA represents an event during the formation of a parental egg or sperm; it is not a new event occurring in the child.
+
+See the [human pedigree recombination study](https://pmc.ncbi.nlm.nih.gov/articles/PMC2760526/).
+
+## Sharing states between full siblings
+
+At a location, two full siblings can share zero, one, or two chromosome copies by descent:
+
+| Inheritance state | Visual-phasing term | Meaning |
+| --- | --- | --- |
+| IBD0 | NIR | Neither parental copy is shared by descent |
+| IBD1 | HIR | One parental copy is shared by descent |
+| IBD2 | FIR | Both parental copies are shared by descent |
+
+Across many full-sibling pairs, the expected proportions are approximately 25% IBD0, 50% IBD1, and 25% IBD2. Individual pairs and individual chromosomes vary; these proportions should never be forced onto an analysis.
+
+Matching SNP alleles are observations, whereas identity by descent is an inference about inheritance. A single matching SNP does not establish HIR or FIR, and an isolated mismatch does not establish a segment boundary. See the [study of IBD inference from observed allele sharing](https://pmc.ncbi.nlm.nih.gov/articles/PMC3178600/).
+
+## Changes expected from one crossover
+
+Under a simple model with one isolated crossover, only one parental inheritance choice changes. A sibling pair's sharing state therefore changes by one level:
+
+| Transition | Explained by one ordinary crossover? |
+| --- | --- |
+| NIR ↔ HIR | Yes |
+| HIR ↔ FIR | Yes |
+| NIR ↔ FIR | No |
+
+An apparent direct NIR-to-FIR transition warrants investigation. Possible explanations include two nearby events, an undetected HIR interval, a classification error, or a more complicated inheritance situation.
+
+These transition constraints follow from the [IBD inheritance framework](https://pmc.ncbi.nlm.nih.gov/articles/PMC3664843/).
+
+## Using three siblings together
+
+For three siblings, a single isolated crossover in one sibling's inherited chromosome should change both comparisons involving that sibling. The comparison between the other two siblings should remain unchanged.
+
+For example, if sibling A carries the crossover:
+
+- A–B changes state.
+- A–C changes state.
+- B–C remains unchanged.
+
+The two changes can run in opposite directions, such as HIR-to-FIR in one comparison and FIR-to-HIR in the other. Their reported endpoints may differ because different comparisons contain different informative markers.
+
+This pattern supports assignment of a candidate recombination point to the common sibling. Nearby coordinates alone do not prove that the changes represent the same event.
+
+### Consistent combinations of sharing states
+
+Assigning each sibling one of two maternal copies and one of two paternal copies gives the following possible combinations at a location:
+
+| Three pairwise states, in any order | Consistent with the simple inheritance model? |
+| --- | --- |
+| FIR, FIR, FIR | Yes |
+| FIR, HIR, HIR | Yes |
+| FIR, NIR, NIR | Yes |
+| HIR, HIR, NIR | Yes |
+| Any other combination | Requires investigation |
+
+This table is a deduction from the inheritance model. It applies to true inheritance states, not individual SNP colors. Imperfect segment detection can produce apparently inconsistent combinations, including HIR/HIR/HIR.
+
+## Distance and nearby recombination points
+
+Crossover interference reduces the probability of nearby crossovers within the same meiosis. It does not prohibit them, and it does not apply between separate parental transmissions. Some human crossovers also escape interference. See the [human crossover interference study](https://pmc.ncbi.nlm.nih.gov/articles/PMC1180580/).
+
+There is consequently no universal rule that all short segments are false or that all nearby endpoints represent one event. Grouping should consider:
+
+- Whether the transitions have a compatible sibling assignment.
+- Whether the sharing states before and after the transitions are consistent.
+- Whether the observations support one event or multiple events.
+- Marker density, missing coverage, and possible genotyping errors.
+- Physical and genetic separation.
+
+Physical distance, measured in base pairs, is not interchangeable with genetic distance, measured in centimorgans. Recombination rates vary along chromosomes and between maternal and paternal meioses. A fixed physical-distance grouping threshold is a practical analysis choice, not a biological constant. See the [study of sex-specific maps and crossover interference](https://pmc.ncbi.nlm.nih.gov/articles/PMC6944377/).
+
+## Endpoint uncertainty and representative positions
+
+A detected segment endpoint is not usually the exact biological crossover coordinate. The available evidence generally localizes the event to an interval between informative markers.
+
+FIR boundaries can provide stronger localization evidence than uncertain NIR/HIR transitions, but FIR endpoints are also affected by marker spacing, genotyping errors, missing data, and detection thresholds. See the [study of IBD endpoint uncertainty](https://pmc.ncbi.nlm.nih.gov/articles/PMC7332656/).
+
+A midpoint can be a useful representative position for an uncertain interval. It should not be described as the exact or necessarily most probable crossover position. A midpoint in base pairs and a midpoint in centimorgans can differ because recombination rates are not uniform.
+
+Preserving a detected FIR coordinate, centering an uncertain transition, or merging nearby candidate points are interpretation or display conventions. They do not improve the underlying marker resolution by themselves.
+
+## What cousin comparisons contribute
+
+Cousin matches can help identify the parental or grandparental source of a sibling's chromosome segment. Multiple relatives can constrain alternative inheritance explanations, especially when their relationships and shared haplotypes are understood.
+
+However, a sibling–cousin match endpoint can reflect a crossover anywhere along the relevant ancestral transmission paths. It does not automatically identify a crossover in the sibling's parental transmission.
+
+Comparisons involving the candidate sibling can provide direct supporting context. Comparisons involving other siblings can also help establish which inherited copies they carry. These observations are interconnected and should not be counted as independent votes simply because there are many pairings.
+
+The absence of a cousin match is not, by itself, evidence of a sibling recombination point. It can reflect ordinary inheritance, insufficient segment length, missing coverage, or detection limitations. See the [study of multi-relative IBD inference](https://pmc.ncbi.nlm.nih.gov/articles/PMC7820736/).
+
+## Consumer DNA test accuracy and marker spacing
+
+Consumer SNP arrays usually call common SNPs very accurately. However, accuracy of a genotype call and precision of an inferred recombination coordinate are different measurements. For visual phasing, the spacing of informative markers and the segment-detection method can matter more than the overall percentage of correct calls.
+
+### Published accuracy evidence
+
+| Evidence | Reported result | Qualification |
+| --- | --- | --- |
+| AncestryDNA technical whitepaper | Average per-SNP concordance above 99.9% in repeat testing | Reproducibility measures agreement between runs; systematic errors can be shared between runs. |
+| Independent comparison of consumer services | 99.6% agreement at overlapping SNPs between two array services | A one-person study; this does not establish a universal error rate. |
+| Study of 49,908 UK Biobank participants | Common-variant sensitivity approximately 99.7–99.8% and specificity approximately 99.7% | Research arrays and selected sequenced regions; performance varied with variant rarity. |
+
+Sources: [AncestryDNA whitepaper](https://www.ancestry.com.au/cs/dna-help/ethnicity/whitepaper), [consumer-service comparison](https://pubmed.ncbi.nlm.nih.gov/32436989/), and [array-versus-sequencing study](https://www.bmj.com/content/372/bmj.n214).
+
+These measurements describe different aspects of performance and should not be combined into one error percentage. Very rare variants can perform much worse than common SNPs on some arrays. That finding does not mean ordinary genealogy markers have similarly poor accuracy, nor does a high average accuracy guarantee that every individual marker is reliable. See the [array validation study](https://www.bmj.com/content/372/bmj.n214).
+
+### Genotype errors do not displace SNP positions
+
+A SNP-array probe targets a predetermined genomic location. An error generally means that the genotype reported at that location is wrong, such as AA instead of AG, or that no genotype can be called. It does not mean the SNP has moved several hundred kilobases. Coordinates must also be compared using a consistent genome build.
+
+Consequently, a statement such as "DNA-test error of 300 kb" is usually better expressed as uncertainty in an inferred segment endpoint. See the [description of SNP-array genotype reporting](https://support.23andme.org/hc/en-us/articles/42965202914711-How-23andMe-Reports-Genotypes).
+
+### Raw marker spacing versus informative-marker spacing
+
+As an illustrative calculation, distributing 600,000 markers across roughly three billion bases gives an average spacing of approximately 5 kb. This arithmetic average is not a guaranteed recombination resolution:
+
+- Markers are distributed unevenly.
+- Different chips and chip versions test different marker sets.
+- Pairwise comparisons use markers shared and usable in both samples.
+- Only some markers distinguish the inheritance states being considered.
+- Missing calls and genotype errors reduce the useful evidence.
+
+Consumer platforms can test substantially different sets of sites, reducing overlap even when both samples individually contain many markers. See the [consumer-service comparison](https://pubmed.ncbi.nlm.nih.gov/32436989/).
+
+For example, two people both called AG at one SNP have the same observed genotype, but that observation alone does not establish whether they share zero, one, or two copies by descent. Conversely, a reliable AA-versus-GG comparison provides strong evidence against sharing a copy at that marker. Dense raw SNP coverage can therefore still leave an uncertain inheritance transition. See the [IBD inference study](https://pmc.ncbi.nlm.nih.gov/articles/PMC3178600/).
+
+### Interpreting an uncertainty interval
+
+Under a one-crossover interpretation, useful bounds come from the last reliable evidence supporting the old inheritance state and the first reliable evidence supporting the new state, allowing for possible errors. Segment-detection algorithms can report different endpoints because they require runs of supporting markers and tolerate some mismatches. Genotype and phasing errors are documented causes of inaccurate IBD endpoints. See the [IBD endpoint study](https://pmc.ncbi.nlm.nih.gov/articles/PMC7332656/).
+
+For illustration:
+
+| Reliable evidence | Position |
+| --- | ---: |
+| Old state supported through | 4,000,000 bp |
+| New state supported from | 4,050,000 bp |
+
+If the evidence supports one crossover, this suggests a 50 kb localization interval. The midpoint, 4,025,000 bp, is a convenient representative position. It is neither an exact coordinate nor, by itself, a statistical confidence interval.
+
+Two endpoints reported by different comparisons do not automatically bracket the true crossover. Their underlying marker evidence and surrounding inheritance states must support that interpretation. Missing observations should be treated as missing evidence, not as proof of NIR, HIR, or FIR.
+
+### Implications for grouping nearby endpoints
+
+Published consumer-test accuracy percentages do not establish a universal endpoint uncertainty in kilobases. A fixed grouping allowance, such as 750 kb, is a practical analysis setting rather than a measured test-error margin.
+
+The strongest support for grouping comes from compatible changes in the two comparisons involving the same sibling, an unchanged third comparison, and local marker evidence consistent with a single inheritance switch. Physical proximity supports this interpretation but cannot establish it alone. Local informative-marker spacing determines how precisely the event can be located.
+
+## Local recombination maps available in this repository
+
+The [genetic-map directory](minmap/README.md) includes the existing application
+map and a separate [Bhérer 2017 reference dataset](minmap/bherer2017/README.md)
+for future RP analysis. The reference archive contains maternal, paternal, and
+sex-averaged maps for autosomes 1–22 in GRCh37 coordinates, with source
+attribution, checksums, format documentation, and a validated file inventory.
+
+Differences in cumulative cM can measure genetic separation between candidate
+endpoints. Combined with physical separation and marker evidence, this can
+provide better biological context than a chromosome-wide average rate.
+Including the reference dataset does not change the application's active map,
+graphics, or RP grouping rules.
+
+## Practical interpretation
+
+A sound interpretation first checks whether the sibling sharing states and proposed transitions fit a consistent inheritance model. It then uses marker support, uncertainty intervals, distance, and cousin evidence to assess competing explanations.
+
+When the data cannot distinguish alternatives, retaining uncertainty is more informative than forcing an exact coordinate or sibling assignment. A displayed recombination point should be understood as an estimate supported by the available evidence.

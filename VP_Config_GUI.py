@@ -10,6 +10,7 @@ import subprocess
 import webbrowser
 import sys
 import threading
+import json
 
 import wx
 from VP_Config_Resources import FIELD_DEFINITIONS
@@ -31,7 +32,7 @@ TOOLTIPS = {
     'MERGE_FILES': 'True to merge DNA files before comparison.',
     'RESOLUTION': 'Resolution value. Recommended below 10 for normalized size.',
     'AUTO_REC_PNTS': 'True to calculate recombination points automatically.',
-    'ARP_TOLERANCE': 'Minimum physical RP separation in kb, independent of display resolution. Default: 750.',
+    'ARP_TOLERANCE': 'RP grouping distance in kb (default 750). NIR/HIR groups use the midpoint. Nearby FIR edges from different pairings with a common sibling use the first FIR coordinate; same-pair FIR edges stay separate.',
     'AUTO_RP_ASSIGN': 'True to assign recombination points automatically.',
     'REPAIR_FILES': 'True to repair isolated NIR and HIR SNPs.',
     'HIR_CUTOFF': 'HIR minimum segment length in cM.',
@@ -1213,22 +1214,63 @@ class VPConfigBoaFrame(wx.Frame):
     def OnCloseButton(self, event):
         self.Close(True)
 
+    def _confirm_workbook_overwrite(self, process, path):
+        if process.poll() is not None or process.stdin is None:
+            return
+        message = (
+            'A sibling reference already exists:\n\n%s\n\n'
+            'Overwrite replaces the entire workbook, including added cousin '
+            'comparisons and manual edits. The existing workbook is kept until '
+            'the replacement has been generated successfully.\n\n'
+            'Overwrite or abort this run?' % path
+        )
+        dialog = wx.MessageDialog(self, message, 'Workbook Already Exists',
+                                  wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING)
+        try:
+            dialog.SetYesNoLabels('Overwrite', 'Abort')
+            answer = 'overwrite' if dialog.ShowModal() == wx.ID_YES else 'abort'
+        finally:
+            dialog.Destroy()
+        try:
+            process.stdin.write(answer+'\n')
+            process.stdin.flush()
+        except OSError:
+            self._set_status('Run stopped before overwrite confirmation was received')
+
     def _stream_process_output(self, process, script_name):
         try:
             input_errors = []
+            config_errors = []
+            aborted = False
             for line in iter(process.stdout.readline, ''):
+                if line.startswith('[VP_OVERWRITE_REQUEST] '):
+                    path = json.loads(line[len('[VP_OVERWRITE_REQUEST] '):])
+                    wx.CallAfter(self._confirm_workbook_overwrite, process, path)
+                    continue
+                if '[VP_RUN_ABORTED]' in line:
+                    aborted = True
                 wx.CallAfter(self.programOutputText.AppendText, line)
                 if '[VP_INPUT_ERROR]' in line:
                               input_errors.append(line.strip())
+                if '[VP_CONFIG_ERROR]' in line:
+                    config_errors.append(line.replace('[VP_CONFIG_ERROR]', '').strip())
 
             process.stdout.close()
             return_code = process.wait()
+            if getattr(process, 'stdin', None) is not None:
+                process.stdin.close()
             wx.CallAfter(
                 self._set_status,
                 'Finished %s (exit code %s)' % (script_name, return_code)
             )
 
-            if input_errors:
+            if aborted:
+                wx.CallAfter(self._set_status, 'Run aborted; existing workbook kept')
+            elif config_errors:
+                wx.CallAfter(wx.MessageBox, '\n\n'.join(config_errors),
+                             'Configuration Error', wx.OK | wx.ICON_ERROR)
+                wx.CallAfter(self._set_status, 'Run stopped: configuration needs attention')
+            elif input_errors:
                 cleaned = [line.replace('[VP_INPUT_ERROR]', '').strip() for line in input_errors]
                 message = (
                       'Visual Phaser could not load usable data for one or more SIBLINGS.\n\n'
@@ -1305,7 +1347,7 @@ class VPConfigBoaFrame(wx.Frame):
                   os.path.basename(target_script))
             popen_kwargs = {
                 'cwd': script_dir,
-                'stdin': subprocess.DEVNULL,
+                'stdin': subprocess.PIPE,
                 'stdout': subprocess.PIPE,
                 'stderr': subprocess.STDOUT,
                 'text': True,
@@ -1313,10 +1355,11 @@ class VPConfigBoaFrame(wx.Frame):
             }
             if platform.system().lower() == 'windows':
                 popen_kwargs['creationflags'] = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+            env = os.environ.copy()
+            env['VP_GUI_RUN'] = '1'
             if runtime_config_path and os.path.exists(runtime_config_path):
-                env = os.environ.copy()
                 env['VP_CONFIG_PATH'] = runtime_config_path
-                popen_kwargs['env'] = env
+            popen_kwargs['env'] = env
             self._run_process = subprocess.Popen(
                   launch_cmd,
                   **popen_kwargs)

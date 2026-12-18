@@ -305,7 +305,7 @@ sudo dnf install python3-wxpython4</code></pre>
 <table>
   <tr><th>Parameter</th><th>Default</th><th>Description</th></tr>
   <tr><td><code>RESOLUTION</code></td><td>1</td><td>Pixels-per-bin multiplier. Keep ≤ 10 for normalized size; set 100 for full resolution.</td></tr>
-  <tr><td><code>ARP_TOLERANCE</code></td><td>750</td><td>Minimum physical RP separation (kb), independent of display resolution.</td></tr>
+  <tr><td><code>ARP_TOLERANCE</code></td><td>750</td><td>RP grouping distance (kb). NIR/HIR groups use the midpoint. Nearby FIR transitions from different pairings with a common sibling use the first FIR coordinate; same-pair FIR edges remain separate. Independent of display resolution.</td></tr>
   <tr><td><code>HIR_CUTOFF</code></td><td>7 cM</td><td>Minimum HIR (half-identical region) segment length.</td></tr>
   <tr><td><code>FIR_CUTOFF</code></td><td>1 cM</td><td>Minimum FIR (fully-identical region) segment length.</td></tr>
   <tr><td><code>X_HIR_CUTOFF</code></td><td>15 cM</td><td>HIR cutoff for the X chromosome.</td></tr>

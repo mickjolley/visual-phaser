@@ -87,7 +87,7 @@ PROCESSING:
 
 QUALITY PARAMETERS:
   • RESOLUTION          - Display resolution (1-100)
-  • ARP_TOLERANCE       - Minimum RP separation in kb (default 750)
+  • ARP_TOLERANCE       - RP grouping in kb (750); NIR/HIR midpoint, first FIR edge for cross-pair groups
   • HIR_CUTOFF          - Min HIR segment length (cM)
   • FIR_CUTOFF          - Min FIR segment length (cM)
   • X_HIR_CUTOFF        - X chromosome HIR cutoff (cM)

@@ -1,0 +1,686 @@
+{
+  "validated_on": "2026-12-17",
+  "archive_sha256": "673e5efd83b18428ce97251d33c3a310e4711c471b3231d1eccf210075703943",
+  "genome_build": "GRCh37",
+  "columns": [
+    "chr",
+    "pos",
+    "rate",
+    "cM"
+  ],
+  "position_unit": "bp",
+  "rate_unit": "cM/Mb",
+  "genetic_position_unit": "cM",
+  "files": [
+    {
+      "file": "Refined_genetic_map_b37/female_chr1.txt",
+      "sex": "female",
+      "chromosome": 1,
+      "rows": 70836,
+      "first_bp": 752721,
+      "last_bp": 249170711,
+      "last_cm": 327.863754956681,
+      "max_rate_integration_difference_cm": 1.0535709674477922e-12
+    },
+    {
+      "file": "Refined_genetic_map_b37/female_chr2.txt",
+      "sex": "female",
+      "chromosome": 2,
+      "rows": 72029,
+      "first_bp": 118913,
+      "last_bp": 243043959,
+      "last_cm": 310.676023423312,
+      "max_rate_integration_difference_cm": 1.0549660103831293e-12
+    },
+    {
+      "file": "Refined_genetic_map_b37/female_chr3.txt",
+      "sex": "female",
+      "chromosome": 3,
+      "rows": 57712,
+      "first_bp": 108226,
+      "last_bp": 197800244,
+      "last_cm": 269.180736512869,
+      "max_rate_integration_difference_cm": 1.0270638506337804e-12
+    },
+    {
+      "file": "Refined_genetic_map_b37/female_chr4.txt",
+      "sex": "female",
+      "chromosome": 4,
+      "rows": 54958,
+      "first_bp": 167596,
+      "last_bp": 190936728,
+      "last_cm": 256.33506639365,
+      "max_rate_integration_difference_cm": 1.0278998247188753e-12
+    },
+    {
+      "file": "Refined_genetic_map_b37/female_chr5.txt",
+      "sex": "female",
+      "chromosome": 5,
+      "rows": 50698,
+      "first_bp": 157856,
+      "last_bp": 180692833,
+      "last_cm": 246.840205645109,
+      "max_rate_integration_difference_cm": 1.0194218516210163e-12
+    },
+    {
+      "file": "Refined_genetic_map_b37/female_chr6.txt",
+      "sex": "female",
+      "chromosome": 6,
+      "rows": 51244,
+      "first_bp": 183917,
+      "last_bp": 170981684,
+      "last_cm": 232.373485908577,
+      "max_rate_integration_difference_cm": 1.0280792601784217e-12
+    },
+    {
+      "file": "Refined_genetic_map_b37/female_chr7.txt",
+      "sex": "female",
+      "chromosome": 7,
+      "rows": 48065,
+      "first_bp": 46239,
+      "last_bp": 159119486,
+      "last_cm": 218.661485082849,
+      "max_rate_integration_difference_cm": 1.0282694834495842e-12
+    },
+    {
+      "file": "Refined_genetic_map_b37/female_chr8.txt",
+      "sex": "female",
+      "chromosome": 8,
+      "rows": 43180,
+      "first_bp": 113565,
+      "last_bp": 146280471,
+      "last_cm": 202.853878808621,
+      "max_rate_integration_difference_cm": 1.0256864801938548e-12
+    },
+    {
+      "file": "Refined_genetic_map_b37/female_chr9.txt",
+      "sex": "female",
+      "chromosome": 9,
+      "rows": 39593,
+      "first_bp": 212908,
+      "last_bp": 141027939,
+      "last_cm": 186.330171139986,
+      "max_rate_integration_difference_cm": 1.007740874255092e-12
+    },
+    {
+      "file": "Refined_genetic_map_b37/female_chr10.txt",
+      "sex": "female",
+      "chromosome": 10,
+      "rows": 42787,
+      "first_bp": 158946,
+      "last_bp": 135473442,
+      "last_cm": 203.94750625732,
+      "max_rate_integration_difference_cm": 1.0259986152230498e-12
+    },
+    {
+      "file": "Refined_genetic_map_b37/female_chr11.txt",
+      "sex": "female",
+      "chromosome": 11,
+      "rows": 40022,
+      "first_bp": 241489,
+      "last_bp": 134944770,
+      "last_cm": 189.0811378067,
+      "max_rate_integration_difference_cm": 1.0060173722716004e-12
+    },
+    {
+      "file": "Refined_genetic_map_b37/female_chr12.txt",
+      "sex": "female",
+      "chromosome": 12,
+      "rows": 41805,
+      "first_bp": 191619,
+      "last_bp": 133744154,
+      "last_cm": 196.128943963485,
+      "max_rate_integration_difference_cm": 1.0271832755030796e-12
+    },
+    {
+      "file": "Refined_genetic_map_b37/female_chr13.txt",
+      "sex": "female",
+      "chromosome": 13,
+      "rows": 31413,
+      "first_bp": 19260565,
+      "last_bp": 115074878,
+      "last_cm": 150.461945388104,
+      "max_rate_integration_difference_cm": 9.088596845605035e-13
+    },
+    {
+      "file": "Refined_genetic_map_b37/female_chr14.txt",
+      "sex": "female",
+      "chromosome": 14,
+      "rows": 27027,
+      "first_bp": 19035752,
+      "last_bp": 107285437,
+      "last_cm": 135.592167955465,
+      "max_rate_integration_difference_cm": 9.080871905126076e-13
+    },
+    {
+      "file": "Refined_genetic_map_b37/female_chr15.txt",
+      "sex": "female",
+      "chromosome": 15,
+      "rows": 25436,
+      "first_bp": 20161372,
+      "last_bp": 102398631,
+      "last_cm": 138.643297939239,
+      "max_rate_integration_difference_cm": 1.0269320658597147e-12
+    },
+    {
+      "file": "Refined_genetic_map_b37/female_chr16.txt",
+      "sex": "female",
+      "chromosome": 16,
+      "rows": 26365,
+      "first_bp": 143503,
+      "last_bp": 90141355,
+      "last_cm": 150.596832580857,
+      "max_rate_integration_difference_cm": 9.1143531524146e-13
+    },
+    {
+      "file": "Refined_genetic_map_b37/female_chr17.txt",
+      "sex": "female",
+      "chromosome": 17,
+      "rows": 22967,
+      "first_bp": 6888,
+      "last_bp": 81050981,
+      "last_cm": 149.445805330208,
+      "max_rate_integration_difference_cm": 9.07678229453146e-13
+    },
+    {
+      "file": "Refined_genetic_map_b37/female_chr18.txt",
+      "sex": "female",
+      "chromosome": 18,
+      "rows": 25150,
+      "first_bp": 112535,
+      "last_bp": 78014582,
+      "last_cm": 138.215537873364,
+      "max_rate_integration_difference_cm": 9.103486736140864e-13
+    },
+    {
+      "file": "Refined_genetic_map_b37/female_chr19.txt",
+      "sex": "female",
+      "chromosome": 19,
+      "rows": 15521,
+      "first_bp": 261033,
+      "last_bp": 59058083,
+      "last_cm": 115.426779270034,
+      "max_rate_integration_difference_cm": 8.10443075496825e-13
+    },
+    {
+      "file": "Refined_genetic_map_b37/female_chr20.txt",
+      "sex": "female",
+      "chromosome": 20,
+      "rows": 21758,
+      "first_bp": 69094,
+      "last_bp": 62906514,
+      "last_cm": 119.069495869478,
+      "max_rate_integration_difference_cm": 1.008317561390637e-12
+    },
+    {
+      "file": "Refined_genetic_map_b37/female_chr21.txt",
+      "sex": "female",
+      "chromosome": 21,
+      "rows": 12042,
+      "first_bp": 14665973,
+      "last_bp": 48094803,
+      "last_cm": 72.5750750313513,
+      "max_rate_integration_difference_cm": 1.3925275862969322e-14
+    },
+    {
+      "file": "Refined_genetic_map_b37/female_chr22.txt",
+      "sex": "female",
+      "chromosome": 22,
+      "rows": 13168,
+      "first_bp": 17087705,
+      "last_bp": 51229805,
+      "last_cm": 76.3068982668672,
+      "max_rate_integration_difference_cm": 1.4111108115333337e-14
+    },
+    {
+      "file": "Refined_genetic_map_b37/male_chr1.txt",
+      "sex": "male",
+      "chromosome": 1,
+      "rows": 70836,
+      "first_bp": 752721,
+      "last_bp": 249170711,
+      "last_cm": 195.562977250384,
+      "max_rate_integration_difference_cm": 1.026884415174234e-12
+    },
+    {
+      "file": "Refined_genetic_map_b37/male_chr2.txt",
+      "sex": "male",
+      "chromosome": 2,
+      "rows": 72029,
+      "first_bp": 118913,
+      "last_bp": 243043959,
+      "last_cm": 186.737641228689,
+      "max_rate_integration_difference_cm": 1.0258485142085327e-12
+    },
+    {
+      "file": "Refined_genetic_map_b37/male_chr3.txt",
+      "sex": "male",
+      "chromosome": 3,
+      "rows": 57712,
+      "first_bp": 108226,
+      "last_bp": 197800244,
+      "last_cm": 164.517598656654,
+      "max_rate_integration_difference_cm": 1.0193006784757139e-12
+    },
+    {
+      "file": "Refined_genetic_map_b37/male_chr4.txt",
+      "sex": "male",
+      "chromosome": 4,
+      "rows": 54958,
+      "first_bp": 167596,
+      "last_bp": 190936728,
+      "last_cm": 144.116801196926,
+      "max_rate_integration_difference_cm": 1.027313135818289e-12
+    },
+    {
+      "file": "Refined_genetic_map_b37/male_chr5.txt",
+      "sex": "male",
+      "chromosome": 5,
+      "rows": 50698,
+      "first_bp": 157856,
+      "last_bp": 180692833,
+      "last_cm": 145.837620755551,
+      "max_rate_integration_difference_cm": 1.0057770046499603e-12
+    },
+    {
+      "file": "Refined_genetic_map_b37/male_chr6.txt",
+      "sex": "male",
+      "chromosome": 6,
+      "rows": 51244,
+      "first_bp": 183917,
+      "last_bp": 170981684,
+      "last_cm": 135.297908138709,
+      "max_rate_integration_difference_cm": 1.026649251723022e-12
+    },
+    {
+      "file": "Refined_genetic_map_b37/male_chr7.txt",
+      "sex": "male",
+      "chromosome": 7,
+      "rows": 48065,
+      "first_bp": 46239,
+      "last_bp": 159119486,
+      "last_cm": 133.421255724687,
+      "max_rate_integration_difference_cm": 1.0259016536675117e-12
+    },
+    {
+      "file": "Refined_genetic_map_b37/male_chr8.txt",
+      "sex": "male",
+      "chromosome": 8,
+      "rows": 43180,
+      "first_bp": 113565,
+      "last_bp": 146280471,
+      "last_cm": 117.058216692152,
+      "max_rate_integration_difference_cm": 9.074686667257317e-13
+    },
+    {
+      "file": "Refined_genetic_map_b37/male_chr9.txt",
+      "sex": "male",
+      "chromosome": 9,
+      "rows": 39593,
+      "first_bp": 212908,
+      "last_bp": 141027939,
+      "last_cm": 122.041763915421,
+      "max_rate_integration_difference_cm": 9.009376632316407e-13
+    },
+    {
+      "file": "Refined_genetic_map_b37/male_chr10.txt",
+      "sex": "male",
+      "chromosome": 10,
+      "rows": 42787,
+      "first_bp": 158946,
+      "last_bp": 135473442,
+      "last_cm": 127.312818616723,
+      "max_rate_integration_difference_cm": 9.114576633587404e-13
+    },
+    {
+      "file": "Refined_genetic_map_b37/male_chr11.txt",
+      "sex": "male",
+      "chromosome": 11,
+      "rows": 40022,
+      "first_bp": 241489,
+      "last_bp": 134944770,
+      "last_cm": 117.953747837119,
+      "max_rate_integration_difference_cm": 8.994846967952386e-13
+    },
+    {
+      "file": "Refined_genetic_map_b37/male_chr12.txt",
+      "sex": "male",
+      "chromosome": 12,
+      "rows": 41805,
+      "first_bp": 191619,
+      "last_bp": 133744154,
+      "last_cm": 129.155890939101,
+      "max_rate_integration_difference_cm": 8.934905224543266e-13
+    },
+    {
+      "file": "Refined_genetic_map_b37/male_chr13.txt",
+      "sex": "male",
+      "chromosome": 13,
+      "rows": 31413,
+      "first_bp": 19260565,
+      "last_bp": 115074878,
+      "last_cm": 99.735582638548,
+      "max_rate_integration_difference_cm": 1.0644561404191122e-13
+    },
+    {
+      "file": "Refined_genetic_map_b37/male_chr14.txt",
+      "sex": "male",
+      "chromosome": 14,
+      "rows": 27027,
+      "first_bp": 19035752,
+      "last_bp": 107285437,
+      "last_cm": 96.2522879771585,
+      "max_rate_integration_difference_cm": 1.0646919543916278e-13
+    },
+    {
+      "file": "Refined_genetic_map_b37/male_chr15.txt",
+      "sex": "male",
+      "chromosome": 15,
+      "rows": 25436,
+      "first_bp": 20161372,
+      "last_bp": 102398631,
+      "last_cm": 98.2187948887945,
+      "max_rate_integration_difference_cm": 1.0572564958927222e-13
+    },
+    {
+      "file": "Refined_genetic_map_b37/male_chr16.txt",
+      "sex": "male",
+      "chromosome": 16,
+      "rows": 26365,
+      "first_bp": 143503,
+      "last_bp": 90141355,
+      "last_cm": 99.5451505041321,
+      "max_rate_integration_difference_cm": 1.060228294047505e-13
+    },
+    {
+      "file": "Refined_genetic_map_b37/male_chr17.txt",
+      "sex": "male",
+      "chromosome": 17,
+      "rows": 22967,
+      "first_bp": 6888,
+      "last_bp": 81050981,
+      "last_cm": 100.958823520243,
+      "max_rate_integration_difference_cm": 6.039225109583102e-13
+    },
+    {
+      "file": "Refined_genetic_map_b37/male_chr18.txt",
+      "sex": "male",
+      "chromosome": 18,
+      "rows": 25150,
+      "first_bp": 112535,
+      "last_bp": 78014582,
+      "last_cm": 94.652952945273,
+      "max_rate_integration_difference_cm": 8.11605557066164e-14
+    },
+    {
+      "file": "Refined_genetic_map_b37/male_chr19.txt",
+      "sex": "male",
+      "chromosome": 19,
+      "rows": 15521,
+      "first_bp": 261033,
+      "last_bp": 59058083,
+      "last_cm": 91.7168064741397,
+      "max_rate_integration_difference_cm": 5.73980966922516e-14
+    },
+    {
+      "file": "Refined_genetic_map_b37/male_chr20.txt",
+      "sex": "male",
+      "chromosome": 20,
+      "rows": 21758,
+      "first_bp": 69094,
+      "last_bp": 62906514,
+      "last_cm": 94.5239078588597,
+      "max_rate_integration_difference_cm": 1.058995556177389e-13
+    },
+    {
+      "file": "Refined_genetic_map_b37/male_chr21.txt",
+      "sex": "male",
+      "chromosome": 21,
+      "rows": 12042,
+      "first_bp": 14665973,
+      "last_bp": 48094803,
+      "last_cm": 50.3499870938172,
+      "max_rate_integration_difference_cm": 6.994405055138486e-15
+    },
+    {
+      "file": "Refined_genetic_map_b37/male_chr22.txt",
+      "sex": "male",
+      "chromosome": 22,
+      "rows": 13168,
+      "first_bp": 17087705,
+      "last_bp": 51229805,
+      "last_cm": 61.023018820178,
+      "max_rate_integration_difference_cm": 6.963180032570904e-15
+    },
+    {
+      "file": "Refined_genetic_map_b37/sexavg_chr1.txt",
+      "sex": "sexavg",
+      "chromosome": 1,
+      "rows": 70836,
+      "first_bp": 752721,
+      "last_bp": 249170711,
+      "last_cm": 261.713366103536,
+      "max_rate_integration_difference_cm": 5.9898856707985004e-12
+    },
+    {
+      "file": "Refined_genetic_map_b37/sexavg_chr2.txt",
+      "sex": "sexavg",
+      "chromosome": 2,
+      "rows": 72029,
+      "first_bp": 118913,
+      "last_bp": 243043959,
+      "last_cm": 248.706832325967,
+      "max_rate_integration_difference_cm": 6.011441344710988e-12
+    },
+    {
+      "file": "Refined_genetic_map_b37/sexavg_chr3.txt",
+      "sex": "sexavg",
+      "chromosome": 3,
+      "rows": 57712,
+      "first_bp": 108226,
+      "last_bp": 197800244,
+      "last_cm": 216.849167584782,
+      "max_rate_integration_difference_cm": 6.004113872748462e-12
+    },
+    {
+      "file": "Refined_genetic_map_b37/sexavg_chr4.txt",
+      "sex": "sexavg",
+      "chromosome": 4,
+      "rows": 54958,
+      "first_bp": 167596,
+      "last_bp": 190936728,
+      "last_cm": 200.225933795294,
+      "max_rate_integration_difference_cm": 5.002165348599874e-12
+    },
+    {
+      "file": "Refined_genetic_map_b37/sexavg_chr5.txt",
+      "sex": "sexavg",
+      "chromosome": 5,
+      "rows": 50698,
+      "first_bp": 157856,
+      "last_bp": 180692833,
+      "last_cm": 196.338913200303,
+      "max_rate_integration_difference_cm": 7.019995695856096e-12
+    },
+    {
+      "file": "Refined_genetic_map_b37/sexavg_chr6.txt",
+      "sex": "sexavg",
+      "chromosome": 6,
+      "rows": 51244,
+      "first_bp": 183917,
+      "last_bp": 170981684,
+      "last_cm": 183.835697023628,
+      "max_rate_integration_difference_cm": 7.013046393611333e-12
+    },
+    {
+      "file": "Refined_genetic_map_b37/sexavg_chr7.txt",
+      "sex": "sexavg",
+      "chromosome": 7,
+      "rows": 48065,
+      "first_bp": 46239,
+      "last_bp": 159119486,
+      "last_cm": 176.041370403797,
+      "max_rate_integration_difference_cm": 5.009326287108706e-12
+    },
+    {
+      "file": "Refined_genetic_map_b37/sexavg_chr8.txt",
+      "sex": "sexavg",
+      "chromosome": 8,
+      "rows": 43180,
+      "first_bp": 113565,
+      "last_bp": 146280471,
+      "last_cm": 159.956047750371,
+      "max_rate_integration_difference_cm": 1.1993961379630491e-11
+    },
+    {
+      "file": "Refined_genetic_map_b37/sexavg_chr9.txt",
+      "sex": "sexavg",
+      "chromosome": 9,
+      "rows": 39593,
+      "first_bp": 212908,
+      "last_bp": 141027939,
+      "last_cm": 154.185967527704,
+      "max_rate_integration_difference_cm": 2.998386261499064e-12
+    },
+    {
+      "file": "Refined_genetic_map_b37/sexavg_chr10.txt",
+      "sex": "sexavg",
+      "chromosome": 10,
+      "rows": 42787,
+      "first_bp": 158946,
+      "last_bp": 135473442,
+      "last_cm": 165.630162437024,
+      "max_rate_integration_difference_cm": 4.00812716350174e-12
+    },
+    {
+      "file": "Refined_genetic_map_b37/sexavg_chr11.txt",
+      "sex": "sexavg",
+      "chromosome": 11,
+      "rows": 40022,
+      "first_bp": 241489,
+      "last_bp": 134944770,
+      "last_cm": 153.517442821911,
+      "max_rate_integration_difference_cm": 5.0018322816924865e-12
+    },
+    {
+      "file": "Refined_genetic_map_b37/sexavg_chr12.txt",
+      "sex": "sexavg",
+      "chromosome": 12,
+      "rows": 41805,
+      "first_bp": 191619,
+      "last_bp": 133744154,
+      "last_cm": 162.642417451299,
+      "max_rate_integration_difference_cm": 4.00755817420162e-12
+    },
+    {
+      "file": "Refined_genetic_map_b37/sexavg_chr13.txt",
+      "sex": "sexavg",
+      "chromosome": 13,
+      "rows": 31413,
+      "first_bp": 19260565,
+      "last_bp": 115074878,
+      "last_cm": 125.098764013317,
+      "max_rate_integration_difference_cm": 3.0127844663496717e-12
+    },
+    {
+      "file": "Refined_genetic_map_b37/sexavg_chr14.txt",
+      "sex": "sexavg",
+      "chromosome": 14,
+      "rows": 27027,
+      "first_bp": 19035752,
+      "last_bp": 107285437,
+      "last_cm": 115.9222279663,
+      "max_rate_integration_difference_cm": 4.714534318495112e-12
+    },
+    {
+      "file": "Refined_genetic_map_b37/sexavg_chr15.txt",
+      "sex": "sexavg",
+      "chromosome": 15,
+      "rows": 25436,
+      "first_bp": 20161372,
+      "last_bp": 102398631,
+      "last_cm": 118.431046414017,
+      "max_rate_integration_difference_cm": 4.494182803682634e-12
+    },
+    {
+      "file": "Refined_genetic_map_b37/sexavg_chr16.txt",
+      "sex": "sexavg",
+      "chromosome": 16,
+      "rows": 26365,
+      "first_bp": 143503,
+      "last_bp": 90141355,
+      "last_cm": 125.070991542486,
+      "max_rate_integration_difference_cm": 3.0133118222863686e-12
+    },
+    {
+      "file": "Refined_genetic_map_b37/sexavg_chr17.txt",
+      "sex": "sexavg",
+      "chromosome": 17,
+      "rows": 22967,
+      "first_bp": 6888,
+      "last_bp": 81050981,
+      "last_cm": 125.202314425224,
+      "max_rate_integration_difference_cm": 2.103161395039521e-12
+    },
+    {
+      "file": "Refined_genetic_map_b37/sexavg_chr18.txt",
+      "sex": "sexavg",
+      "chromosome": 18,
+      "rows": 25150,
+      "first_bp": 112535,
+      "last_bp": 78014582,
+      "last_cm": 116.434245409316,
+      "max_rate_integration_difference_cm": 3.6023961591524767e-12
+    },
+    {
+      "file": "Refined_genetic_map_b37/sexavg_chr19.txt",
+      "sex": "sexavg",
+      "chromosome": 19,
+      "rows": 15521,
+      "first_bp": 261033,
+      "last_bp": 59058083,
+      "last_cm": 103.571792872088,
+      "max_rate_integration_difference_cm": 1.0979828157786642e-12
+    },
+    {
+      "file": "Refined_genetic_map_b37/sexavg_chr20.txt",
+      "sex": "sexavg",
+      "chromosome": 20,
+      "rows": 21758,
+      "first_bp": 69094,
+      "last_bp": 62906514,
+      "last_cm": 106.79670186417,
+      "max_rate_integration_difference_cm": 1.0089637458854384e-12
+    },
+    {
+      "file": "Refined_genetic_map_b37/sexavg_chr21.txt",
+      "sex": "sexavg",
+      "chromosome": 21,
+      "rows": 12042,
+      "first_bp": 14665973,
+      "last_bp": 48094803,
+      "last_cm": 61.4625310625891,
+      "max_rate_integration_difference_cm": 1.5987211554602254e-12
+    },
+    {
+      "file": "Refined_genetic_map_b37/sexavg_chr22.txt",
+      "sex": "sexavg",
+      "chromosome": 22,
+      "rows": 13168,
+      "first_bp": 17087705,
+      "last_bp": 51229805,
+      "last_cm": 68.6649585435221,
+      "max_rate_integration_difference_cm": 1.0065837052763982e-12
+    },
+    {
+      "file": "Refined_genetic_map_b37/female_chrX.txt",
+      "sex": "female",
+      "chromosome": "X",
+      "rows": 18040,
+      "first_bp": 2737282,
+      "last_bp": 154408041,
+      "last_cm": 176.293573098692,
+      "max_rate_integration_difference_cm": 1.026213592185063e-12
+    }
+  ]
+}

@@ -1,8 +1,9 @@
 """Synthetic checks for genomic graphics and transactional cousin appends."""
-from io import BytesIO
+from io import BytesIO, StringIO
 from itertools import product
 import ast
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -227,6 +228,154 @@ def test_invalid_unknown_mode_is_rejected_before_processing(tmp_path, mode):
     assert not list(tmp_path.glob('*.xlsx'))
 
 
+@pytest.mark.parametrize('saved_cm', [False, True])
+def test_cousin_scale_mismatch_exits_cleanly_before_loading_dna(tmp_path, saved_cm):
+    inputs, output, maps = make_inputs(tmp_path)
+    path = run_engine(tmp_path, inputs, output, maps, 'reference', saved_cm, chroms=(1,))
+    before = path.read_bytes()
+    config = tmp_path/'reference_config.py'
+    text = config.read_text()
+    text = text.replace('COUSINS = []', "COUSINS = ['X']")
+    text = text.replace('LINEAR_CHROMOSOME = '+repr(saved_cm),
+                        'LINEAR_CHROMOSOME = '+repr(not saved_cm))
+    # If validation is late, this deliberately absent input directory would fail.
+    text = text.replace('FILES_PATH = '+repr(str(inputs)),
+                        'FILES_PATH = '+repr(str(tmp_path/'absent_inputs')))
+    config.write_text(text, encoding='utf-8')
+    result = subprocess.run([sys.executable, str(ROOT/'Visual_Phaser.V1.3.2.py'), str(config)],
+                            cwd=ROOT, capture_output=True, text=True, timeout=30)
+    assert result.returncode == 2
+    assert '[VP_CONFIG_ERROR]' in result.stdout
+    assert 'Set LINEAR_CHROMOSOME = '+repr(saved_cm) in result.stdout
+    assert str(path) in result.stdout
+    assert 'new sibling reference' in result.stdout
+    assert 'Traceback' not in result.stdout+result.stderr
+    assert path.read_bytes() == before
+
+
+def test_gui_shows_configuration_error_instead_of_generic_run_error():
+    source = ast.parse((ROOT/'VP_Config_GUI.py').read_text(encoding='utf-8-sig'))
+    frame = next(n for n in source.body if isinstance(n, ast.ClassDef) and n.name == 'VPConfigBoaFrame')
+    method = next(n for n in frame.body if isinstance(n, ast.FunctionDef) and n.name == '_stream_process_output')
+    messages, output, statuses = [], [], []
+    wx_stub = SimpleNamespace(OK=1, ICON_ERROR=2,
+                              CallAfter=lambda function, *args: function(*args),
+                              MessageBox=lambda *args: messages.append(args))
+    namespace: dict[str, Any] = {'wx': wx_stub}
+    exec(compile(ast.Module(body=[method], type_ignores=[]), 'GUI output handler', 'exec'), namespace)
+    editor = SimpleNamespace(programOutputText=SimpleNamespace(AppendText=output.append),
+                             _set_status=statuses.append)
+    process = SimpleNamespace(stdout=StringIO(
+        '[VP_CONFIG_ERROR] Reference uses cM; selected scale is base-pair.\n'
+        '[VP_CONFIG_ERROR] Set LINEAR_CHROMOSOME = True, save it, and run again.\n'),
+        wait=lambda: 2)
+    namespace['_stream_process_output'](editor, process, 'Visual_Phaser.py')
+    assert len(messages) == 1
+    assert messages[0][1] == 'Configuration Error'
+    assert 'Set LINEAR_CHROMOSOME = True' in messages[0][0]
+    assert '[VP_CONFIG_ERROR]' not in messages[0][0]
+    assert statuses[-1] == 'Run stopped: configuration needs attention'
+    assert process.stdout.closed
+
+
+@pytest.mark.parametrize('answer', ['abort\n', ''])
+def test_reference_overwrite_abort_or_eof_keeps_existing_file(tmp_path, answer):
+    inputs, output, maps = make_inputs(tmp_path)
+    path = run_engine(tmp_path, inputs, output, maps, 'reference', True, chroms=(1,))
+    before = path.read_bytes()
+    env = dict(os.environ, VP_GUI_RUN='1')
+    result = subprocess.run([sys.executable, str(ROOT/'Visual_Phaser.V1.3.2.py'),
+                             str(tmp_path/'reference_config.py')], cwd=ROOT, env=env,
+                            input=answer, capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0
+    assert '[VP_OVERWRITE_REQUEST]' in result.stdout
+    assert '[VP_RUN_ABORTED]' in result.stdout
+    assert 'Loading DNA' not in result.stdout
+    assert 'Traceback' not in result.stdout+result.stderr
+    assert path.read_bytes() == before
+
+
+def test_reference_overwrite_requires_confirmation_and_replaces_whole_workbook(tmp_path):
+    inputs, output, maps = make_inputs(tmp_path)
+    path = run_engine(tmp_path, inputs, output, maps, 'reference', True, chroms=(1,))
+    wb = load_workbook(path)
+    wb['Chr1']['H60'] = 'old manual edit'
+    wb.save(path)
+    wb.close()
+    result = subprocess.run([sys.executable, str(ROOT/'Visual_Phaser.V1.3.2.py'),
+                             str(tmp_path/'reference_config.py')], cwd=ROOT,
+                            env=dict(os.environ, VP_GUI_RUN='1'), input='overwrite\n',
+                            capture_output=True, text=True, timeout=120)
+    assert result.returncode == 0, result.stdout+result.stderr
+    assert '[VP_RUN_ABORTED]' not in result.stdout
+    wb = load_workbook(path, read_only=True)
+    try:
+        assert wb['Chr1']['H60'].value is None
+        assert wb['Chr1']['G1'].value == 'Scale (cM)'
+    finally:
+        wb.close()
+
+
+def test_failed_overwrite_generation_keeps_existing_workbook(tmp_path):
+    inputs, output, maps = make_inputs(tmp_path)
+    path = run_engine(tmp_path, inputs, output, maps, 'reference', True, chroms=(1,))
+    before = path.read_bytes()
+    config = tmp_path/'reference_config.py'
+    config.write_text(config.read_text().replace("SIBLINGS = ['A', 'B', 'C']",
+                                                 "SIBLINGS = ['missing_kit']"), encoding='utf-8')
+    result = subprocess.run([sys.executable, str(ROOT/'Visual_Phaser.V1.3.2.py'), str(config)],
+                            cwd=ROOT, env=dict(os.environ, VP_GUI_RUN='1'), input='overwrite\n',
+                            capture_output=True, text=True, timeout=30)
+    assert result.returncode == 2
+    assert '[VP_INPUT_ERROR]' in result.stdout
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize('choice, reply', [(10, 'overwrite\n'), (20, 'abort\n'), (30, 'abort\n')])
+def test_gui_overwrite_dialog_defaults_to_abort_and_sends_only_explicit_yes(choice, reply):
+    source = ast.parse((ROOT/'VP_Config_GUI.py').read_text(encoding='utf-8-sig'))
+    frame = next(n for n in source.body if isinstance(n, ast.ClassDef) and n.name == 'VPConfigBoaFrame')
+    method = next(n for n in frame.body if isinstance(n, ast.FunctionDef) and n.name == '_confirm_workbook_overwrite')
+    dialog = SimpleNamespace(SetYesNoLabels=lambda *labels: None,
+                              ShowModal=lambda: choice, Destroy=lambda: None)
+    dialogs = []
+    def create_dialog(*args):
+        dialogs.append(args)
+        return dialog
+    wx_stub = SimpleNamespace(MessageDialog=create_dialog, YES_NO=1, NO_DEFAULT=2, ICON_WARNING=4, ID_YES=10)
+    namespace: dict[str, Any] = {'wx': wx_stub}
+    exec(compile(ast.Module(body=[method], type_ignores=[]), 'overwrite dialog', 'exec'), namespace)
+    process = SimpleNamespace(poll=lambda: None, stdin=StringIO())
+    editor = SimpleNamespace(_set_status=lambda message: None)
+    namespace['_confirm_workbook_overwrite'](editor, process, 'reference.xlsx')
+    assert process.stdin.getvalue() == reply
+    assert dialogs[0][-1] & wx_stub.NO_DEFAULT
+    assert 'manual edits' in dialogs[0][1]
+
+
+def test_gui_routes_overwrite_request_without_displaying_internal_protocol():
+    source = ast.parse((ROOT/'VP_Config_GUI.py').read_text(encoding='utf-8-sig'))
+    frame = next(n for n in source.body if isinstance(n, ast.ClassDef) and n.name == 'VPConfigBoaFrame')
+    method = next(n for n in frame.body if isinstance(n, ast.FunctionDef) and n.name == '_stream_process_output')
+    requested, output, statuses, errors = [], [], [], []
+    wx_stub = SimpleNamespace(OK=1, ICON_ERROR=2, CallAfter=lambda function, *args: function(*args),
+                              MessageBox=lambda *args: errors.append(args))
+    namespace: dict[str, Any] = {'wx': wx_stub, 'json': json}
+    exec(compile(ast.Module(body=[method], type_ignores=[]), 'overwrite routing', 'exec'), namespace)
+    process = SimpleNamespace(stdout=StringIO('[VP_OVERWRITE_REQUEST] '+json.dumps('reference.xlsx')+'\n'
+                                               '[VP_RUN_ABORTED] Run aborted.\n'),
+                              wait=lambda: 0, stdin=StringIO())
+    editor = SimpleNamespace(programOutputText=SimpleNamespace(AppendText=output.append),
+                             _set_status=statuses.append,
+                             _confirm_workbook_overwrite=lambda process, path: requested.append(path))
+    namespace['_stream_process_output'](editor, process, 'Visual_Phaser.py')
+    assert requested == ['reference.xlsx']
+    assert not any('[VP_OVERWRITE_REQUEST]' in text for text in output)
+    assert statuses[-1] == 'Run aborted; existing workbook kept'
+    assert not errors
+    assert process.stdin.closed
+
+
 def members(path):
     with zipfile.ZipFile(path) as archive:
         return {name: archive.read(name) for name in archive.namelist()}
@@ -325,13 +474,97 @@ def test_physical_rp_grouping_uses_bp_distances_and_labels_shared_kit(vp):
     selected, labels = vp.select_rp_boundaries(
         [1, 2, 3, 4, 6], ['A-B', 'A-C', 'A-B', 'B-C', 'A-C'],
         positions, END, 750, True, ['A', 'B', 'C'])
-    assert selected == [1000000, 2000000]
-    assert labels == {1000000: 'A', 2000000: 'B'}
+    assert selected == [1050000, 2050000]
+    assert labels == {1050000: 'A', 2050000: 'B'}
     # A zero tolerance still permits exact-coordinate votes.
     selected, labels = vp.select_rp_boundaries(
         [1, 1], ['A-B', 'B-C'], positions, END, 0, True, ['A', 'B', 'C'])
     assert selected == [1000000]
     assert labels == {1000000: 'B'}
+
+
+def test_only_nir_hir_groups_are_centered_and_fir_boundaries_stay_fixed(vp):
+    positions = np.array([3616601, 4328476, 25398545, 27398467])
+    selected, labels = vp.select_rp_boundaries(
+        [0, 1, 2, 3], ['Diane-Tom', 'Diane-Ray', 'Diane-Tom', 'Diane-Tom'],
+        positions, END, 750, True, ['Diane', 'Tom', 'Ray'],
+        ['nir_hir', 'nir_hir', 'fir', 'fir'])
+    assert selected == [3972539, 25398545, 27398467]
+    assert labels[3972539] == 'Diane'
+
+
+def test_nearby_nir_hir_is_absorbed_by_fir_without_merging_same_pair_fir_boundaries(vp):
+    positions = np.array([1000000, 1200000, 1400000, 1600000])
+    selected, _ = vp.select_rp_boundaries(
+        [0, 1, 2, 3], ['A-B', 'A-C', 'A-C', 'A-B'], positions, END, 750,
+        True, ['A', 'B', 'C'], ['nir_hir', 'fir', 'fir', 'nir_hir'])
+    assert selected == [1200000, 1400000]
+    # Even a FIR near the chromosome origin is retained as a fixed boundary.
+    selected, _ = vp.select_rp_boundaries(
+        [0], ['A-B'], np.array([100000]), END, 750, False, ['A', 'B', 'C'], ['fir'])
+    assert selected == [100000]
+
+
+def test_close_fir_edges_from_two_ray_pairings_form_one_rp(vp):
+    selected, labels = vp.select_rp_boundaries(
+        [0, 1], ['Diane-Ray', 'Tom-Ray'], np.array([83482711, 83790596]),
+        END, 750, True, ['Diane', 'Tom', 'Ray'], ['fir', 'fir'])
+    assert selected == [83482711]
+    assert labels == {83482711: 'Ray'}
+
+
+def test_close_fir_edges_from_disjoint_pairings_stay_separate(vp):
+    selected, _ = vp.select_rp_boundaries(
+        [0, 1], ['A-B', 'C-D'], np.array([1000000, 1200000]),
+        END, 750, True, ['A', 'B', 'C', 'D'], ['fir', 'fir'])
+    assert selected == [1000000, 1200000]
+
+
+def test_fir_group_requires_one_common_sibling_and_does_not_chain_beyond_tolerance(vp):
+    selected, _ = vp.select_rp_boundaries(
+        [0, 1, 2, 3], ['A-B', 'A-C', 'B-C', 'A-D'],
+        np.array([1000000, 1100000, 1200000, 1800000]),
+        END, 750, True, ['A', 'B', 'C', 'D'], ['fir']*4)
+    assert selected == [1000000, 1200000, 1800000]
+
+
+def test_centering_keeps_original_group_assignment_window(vp):
+    positions = np.array([1000000, 1500000, 2000000])
+    selected, labels = vp.select_rp_boundaries(
+        [0, 1, 2], ['A-B', 'A-C', 'B-C'], positions, END, 750,
+        True, ['A', 'B', 'C'], ['nir_hir', 'fir', 'nir_hir'])
+    assert selected == [1500000]
+    assert labels == {1500000: 'A'}
+
+
+def test_worker_marks_orange_transitions_as_fixed_without_changing_segment_tables(tmp_path, vp, monkeypatch):
+    inputs, output, _ = make_inputs(tmp_path)
+    cache = {}
+    for kit in ['A', 'B', 'C']:
+        _, frame = vp.agnostic_load_individual_dna(kit, str(inputs), 'X')
+        cache[kit] = frame
+    monkeypatch.setattr(vp, 'worker_dna_cache', cache)
+    captured = []
+    select = vp.select_rp_boundaries
+    def record(*args):
+        captured.extend(kind for index, kind in zip(args[0], args[-1]) if args[2][index] > 0)
+        return select(*args)
+    monkeypatch.setattr(vp, 'select_rp_boundaries', record)
+    config = dict(vars(vp._cfg))
+    config.update(WORKING_DIRECTORY=str(output), REFERENCE_CM=100, LINEAR_CHROMOSOME=False,
+                  CHROM_TRUE_SIZE=False, RESOLUTION=5, COUSINS=[], REPAIR_FILES=False,
+                  HIR_CUTOFF=1, FIR_CUTOFF=1, HIR_SNP_MIN=10, FIR_SNP_MIN=10)
+    result = vp.thread_chromosome(1, [('A', 'B'), ('A', 'C'), ('B', 'C')],
+                                  ['A', 'B', 'C'], str(inputs),
+                                  np.array([1, 2000000, 4000000, END]), np.array([0, 10, 70, 100]),
+                                  END, ['A', 'B', 'C'], config)
+    assert result is not None
+    assert captured and set(captured) == {'fir'}
+    assert result['layout']['rps'] == [3000000, 5000000]
+    # FIR table endpoints remain upstream marker positions, including the
+    # last supporting marker before the detected display transition.
+    fir_ab = next(fir for pair, _, fir in result['tables'] if pair == 'A-B')
+    assert fir_ab['Finish Mb'].tolist() == [2990000]
 
 
 @pytest.mark.parametrize('tolerance_kb', [250, 750])
