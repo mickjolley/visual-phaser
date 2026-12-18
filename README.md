@@ -25,7 +25,8 @@ The new logic is isolated in `vp_recombination.py`; see
            numpy pandas pillow openpyxl.
    - DNA Files:
            Build 37 files only.
-           V1.3.1 checks DNA file build and warns when SNPs are outside the Genetic Map.
+           V1.3.1 checks DNA file build. Out-of-map SNP warnings are currently
+           suppressed; see minmap/README.md for the coverage and cM limitations.
    - Chromosomes:
            V1.3.2 skips siblings and cousins when their DNA files is missing a chromosome.
 
@@ -156,12 +157,12 @@ The new logic is isolated in `vp_recombination.py`; see
   the GUI's Generation Options tab and use separate output filenames for comparisons.
 
   Data Tables
-  
+
   Tables list each segment's start and end positions (Mb), the number of SNPs in the
   segment, and the genetic length (cM).
 
   Recombination Points (ARP)
-  
+
   If AUTO_REC_PNTS is enabled, the bottom of each sheet will display Column Width
   data. These represent segments of DNA between crossover points. The AUTO_RP_ASSIGN
   feature attempts to attribute these segments to specific siblings based on matching
@@ -186,7 +187,7 @@ The new logic is isolated in `vp_recombination.py`; see
   desired kb value. AUTO_RP_ASSIGN requires AUTO_REC_PNTS and at least three siblings.
 
   Data Export
-  
+
   When SAVE_SEG_FILES is set to True, V1.3 writes three files alongside the .xlsx file:
 
   name_segments.csv (every segment, long format (Pair/Type/Chr/Start/End/SNPs/cM)),

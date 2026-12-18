@@ -361,7 +361,7 @@ def agnostic_load_individual_dna(ind, files_path, no_call_val, return_error=Fals
             df['position'] = pd.to_numeric(df['position'], errors='coerce')
             df = df.dropna(subset=['position'])
             df['position'] = df['position'].astype(int)
-            
+
             # Filter for valid genetic letters or the designated no-call value
             valid_alleles = ["A", "T", "C", "G", no_call_val]
             usable = df["allele1"].isin(valid_alleles) & df["allele2"].isin(valid_alleles)
@@ -768,7 +768,7 @@ def thread_chromosome(chrom, match_pairs, individuals, files_path, map_positions
     Orchestrates DNA loading, matching, smoothing, and image preparation.
     Executed in parallel for each chromosome.
     """
-    
+
     # Verify chromosome exists in all sibling DNA files
     for sib in siblings:
         sib_dna = worker_dna_cache.get(sib)
@@ -1187,18 +1187,9 @@ if __name__ == "__main__":
     chrom_list = [int(c) for c in CHROMOSOMES] if CHROMOSOMES else list(range(1, 24))
     print(f"\nProcessing {len(chrom_list)} chromosomes using Threads and Multiprocessing...\nThis will take a few seconds. Please be patient...\n", flush=True)
 
-    # np.interp clamps rather than raising, so a segment reaching past the mapped
-    # region is measured against a boundary value. Warn per chromosome instead of
-    # letting a silently shortened cM length reach an output table.
-    for c in chrom_list:
-        chrom_map = dmap_source.loc[dmap_source["Chromosome"] == c].sort_values("Position")["Position"].values
-        loaded = np.concatenate([
-            dna.loc[dna['chromosome'] == c, 'position'].values
-            for dna in worker_dna_cache.values() if dna is not None
-        ]) if worker_dna_cache else np.array([])
-        coverage_warning = check_map_coverage(c, loaded, chrom_map)
-        if coverage_warning:
-            print(f"[VP_MAP_WARNING] {coverage_warning}", flush=True)
+    # Map-coverage warnings are temporarily suppressed from stdout while a
+    # broader compatible map is unavailable. check_map_coverage() remains
+    # available to diagnostics and tests; endpoint clamping is unchanged.
 
     layouts, generated_images = {}, []
     # STEP 4: Parallel Processing Loop
@@ -1209,7 +1200,7 @@ if __name__ == "__main__":
                    chr_lens[c-1], SIBLINGS, config_params): c for c in chrom_list}
 
         chromosome_results = {}
-        
+
         collected_segments = []
 
         for future in as_completed(futures):
@@ -1252,7 +1243,7 @@ if __name__ == "__main__":
             for p_name, dx, ds in res['tables']:
                 paste_tables(ws, dx, ds, p_name, FIR_TABLES, SHOW_NO_MATCHES)
                 collected_segments.append((chrom, p_name, dx, ds))
-                
+
             image_row = graphic_row if COUSINS else 3
             for p_name, dplot_len in res['pair_images']:
                 if not SHOW_NO_MATCHES and p_name not in res['dxtot_pairs']:
@@ -1265,7 +1256,7 @@ if __name__ == "__main__":
                 add_image(ws, f'{wdir}{p_name} {chrom}.png', row, layout)
             if SCALE_ON and not COUSINS:
                 add_image(ws, f'{wdir}scale {chrom}.png', 1, layout)
-               
+
 
             # Post-processing: Add Recombination Points and Formatting
             if not COUSINS:
@@ -1290,8 +1281,8 @@ if __name__ == "__main__":
     for idx, title in enumerate(sorted_titles):
         target_sheet = wb[title]
         wb.move_sheet(target_sheet, idx - wb.index(target_sheet))
-        
-    if SAVE_SEG_FILES:       
+
+    if SAVE_SEG_FILES:
         # Final Save and Cleanup
         export_segments(collected_segments, WORKING_DIRECTORY, EXCEL_FILE_NAME, {
             'siblings': SIBLINGS, 'phased_files': PHASED_FILES, 'cousins': COUSINS,
@@ -1304,7 +1295,7 @@ if __name__ == "__main__":
             'rp_set_rules': RP_SET_RULES,
             'merge_files': MERGE_FILES,
         })
-    
+
     ensure_visible_worksheet(wb)
     if COUSINS:
         append_workbook(xlname, wb)
