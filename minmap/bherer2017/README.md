@@ -1,7 +1,10 @@
 # Bhérer et al. 2017 recombination maps
 
-Reference data for future recombination-point analysis. These files do not
-replace `../min_map.txt`, alter configuration, or change RP determination.
+Reference data for recombination-point analysis. The opt-in improved RP rules
+record sex-averaged genetic separations from this archive as diagnostic context
+and use them in the multi-evidence suspect-cluster quality guard.
+These files do not replace `../min_map.txt` or introduce a genetic-distance
+grouping cutoff. Legacy mode does not load the archive.
 
 ## Source and attribution
 
@@ -84,7 +87,7 @@ with tarfile.open(archive_path, "r:gz") as archive:
         rows = list(csv.DictReader(text, delimiter="\t"))
 ```
 
-## Intended future use
+## Current and future use
 
 For endpoints A and B on one chromosome, interpolate cumulative cM within a
 single map and calculate:
@@ -104,4 +107,5 @@ Genetic separation can contribute to evaluating nearby candidate RPs, alongside
 physical distance, informative SNPs, missing coverage, and compatible sibling
 state changes. It does not by itself justify merging endpoints, establish an
 exact crossover coordinate, or supply an endpoint confidence interval. No new
-RP thresholds or runtime behavior are introduced by including this dataset.
+RP thresholds are introduced by including this dataset. See
+[the implemented RP rules](../../RECOMBINATION_README.md#optional-rp-event-rules).

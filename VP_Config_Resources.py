@@ -13,6 +13,13 @@ Boa Constructor Pattern:
 
 # Field definitions with metadata
 FIELD_DEFINITIONS = {
+    'RP_SET_RULES': {
+        'type': 'choice',
+        'label': 'RP event rules',
+        'tooltip': 'legacy preserves current RP selection; improved uses directed transitions for three full siblings on autosomes, with Bhérer map context and uncertainty diagnostics. X uses legacy rules.',
+        'choices': ['legacy', 'improved'],
+        'default': 'legacy',
+    },
     'UNKNOWN_SNPS': {
         'type': 'choice',
         'label': 'UNKNOWN SNP handling',
@@ -175,7 +182,7 @@ FIELD_DEFINITIONS = {
     'ARP_TOLERANCE': {
         'type': 'int_spin',
         'label': 'ARP Tolerance (kb)',
-        'tooltip': 'RP grouping distance in kb (default 750). NIR/HIR groups use the midpoint. Nearby FIR edges from different pairings with a common sibling use the first FIR coordinate; same-pair FIR edges stay separate.',
+        'tooltip': 'RP association distance in kb (default 750). Legacy uses distance grouping; improved also checks directed transitions and intervening evidence, so nearby events can stay separate. NIR/HIR groups use the midpoint; FIR-supported events retain a FIR anchor.',
         'min': 0,
         'max': 100000,
         'default': 750,
@@ -278,6 +285,7 @@ FIELD_SECTIONS = {
         'MM_DIST',
     ],
     'Other Settings': [
+        'RP_SET_RULES',
         'UNKNOWN_SNPS',
         'FREEZE_COLUMN',
         'NO_CALL',

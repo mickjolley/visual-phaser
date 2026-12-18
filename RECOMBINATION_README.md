@@ -173,6 +173,121 @@ provide better biological context than a chromosome-wide average rate.
 Including the reference dataset does not change the application's active map,
 graphics, or RP grouping rules.
 
+## Optional RP event rules
+
+```python
+RP_SET_RULES = 'legacy'  # 'legacy' or 'improved'
+ARP_TOLERANCE = 750     # kb
+```
+
+Missing `RP_SET_RULES` defaults to `legacy`. The existing selector remains in
+the engine unchanged; an explicit if/else selects the modular implementation
+in `vp_recombination.py`. `UNKNOWN_SNPS` independently controls no-call handling.
+
+The improved mode is an opt-in, conservative event-association rule set for
+three or more full siblings on autosomes, under the unrelated-parent model.
+It is not a full genotype-likelihood or global haplotype inference algorithm.
+Chromosome X continues to use legacy RP rules. Cousin append retains the saved
+reference layout and does not recompute RPs.
+
+### Implemented decision sequence
+
+1. Copy directed NIR/HIR/FIR transitions from the existing pairwise segment
+   plots, retaining both states and the preceding display-marker position.
+   A display-bin interval is not a crossover confidence interval.
+2. Establish FIR-supported anchors. Distinct transitions in the same pairing
+   stay separate. Nearby FIR transitions from different pairings can join only
+   when their directions support one crossover in a common sibling and no
+   intervening transition in a pairing excluding the common sibling blocks
+   that association.
+3. Associate a nearby NIR/HIR transition with the nearest compatible FIR event.
+   Each pairing can contribute only one transition to an event. An observation
+   cannot be reused as support for multiple events.
+4. Group remaining compatible NIR/HIR observations and use their physical
+   midpoint. Keep unmatched observations as separate, potentially unresolved
+   events. Association uses the full event span, preventing distance chaining.
+5. Check surrounding pair states against maternal/paternal inheritance states.
+   An impossible detected combination, including HIR/HIR/HIR, is recorded as
+   uncertain evidence rather than accepted as a true inheritance state.
+6. Assign the common sibling when multiple transition directions support it, or
+   when the complete single-crossover model identifies one sibling. Record
+   which basis supplied the assignment. Leave unsupported assignments blank.
+   A paired assignment with conflicting surrounding observations remains
+   explicitly flagged as uncertain. For N siblings, check all N(N-1)/2 pairings
+   against one shared maternal/paternal inheritance model. The checks use parity
+   constraints rather than enumerating exponentially many inheritance states.
+   An additional sibling's conflicting evidence is retained and flagged.
+7. Record sex-averaged Bhérer genetic separation. Genetic distance alone does
+   not merge or split observations: the map describes population crossover
+   rates, not endpoint error. It also supplies context for the multi-evidence
+   cluster-quality guard below.
+8. Review rapid same-sibling FIR/HIR reversals as a sequence before displaying
+   the selected RPs. Dismiss only clusters satisfying every quality condition
+   below, retaining their evidence and uncertainty in diagnostics.
+
+`ARP_TOLERANCE` is an association allowance, not an automatic merge rule.
+Evidence may require multiple events inside that distance. Conversely, a
+large mapped distance does not automatically split paired observations of one
+event. A future adaptive tolerance or probabilistic model needs further
+calibration; this implementation does not claim that 750 kb is optimal.
+
+### Suspect reversal-cluster quality guard
+
+The improved rules dismiss a cluster only when all these conditions hold:
+
+- Three consecutive candidate events have the same sibling assignment and
+  include all N-1 pairings involving that sibling.
+- Every affected pairing shows FIR-to-HIR, HIR-to-FIR, then FIR-to-HIR.
+  Every pairing between the other siblings remains FIR throughout the region.
+- The entire cluster spans at most **0.5 cM** in the Bhérer sex-averaged map.
+- All affected segment tables report an overlapping interior FIR island
+  with support barely above the configured `FIR_SNP_MIN`: no more than the
+  cutoff plus 10%, rounded upward. For a cutoff of 75, this permits 76–83 SNPs.
+
+These are provisional quality criteria, not universal biological limits or a
+general minimum crossover distance. The constants live in `vp_recombination.py`;
+no additional config setting is required. A short map span alone never removes
+an RP. Strong support in any affected comparison prevents dismissal. Missing
+map coverage or support metadata retains the candidates and flags review.
+Overlapping three-event windows are not chained into a larger dismissal.
+
+Historical sibling/cousin phasing supplied the basis for these provisional
+heuristics and the reviewed regression expectations. The rules use no specific
+kit names or chromosome coordinates. The guard itself evaluates sibling
+transitions and segment support, and does not automatically read or validate
+historical cousin phasing. General applicability to larger full-sibling sets
+does not establish biological accuracy on every dataset; these thresholds
+still need validation on independent families.
+
+Dismissal changes RP columns and assignments only. The segment bands and tables
+remain the original observations. If those band flanks still differ, the
+diagnostics retain that unresolved discrepancy; the rule does not fabricate
+a replacement crossover or claim that the true inheritance has been resolved.
+
+### Output and inspection
+
+The improved mode changes RP selection, supported assignments, and resulting
+column geometry. It does not alter genetic classification, segment detection,
+segment table endpoints, or the segment evidence drawn in the bands.
+
+After successful sibling workbook generation, the application writes
+`<EXCEL_FILE_NAME>_rp_decisions.json` in the working directory. Each event
+records its selected coordinate, supporting directed transitions, placement
+rule, blocked associations, assignment basis, surrounding observations, map
+separation, and unresolved issues. A singleton's zero evidence span does not
+mean its biological location is exact. Treat changed assignments and uncertain
+events as review items, not independently verified genetic results.
+
+Records marked `status = 'dismissed_suspect_cluster'` remain in the JSON audit
+trail but do not create a workbook RP or assignment. Records marked `retained`
+are the displayed candidates. `cluster_quality_review` records the quality
+criteria, FIR support, mapped span, and dismissal or review decision.
+
+Synthetic regression cases cover the uncertain NIR/HIR midpoint, paired FIR
+edges, preservation of same-pair FIR boundaries, and a four-event region with
+intervening third-pair evidence. The four-event case checks event count and
+ordered transition regions rather than requiring immutable coordinates.
+
 ## Practical interpretation
 
 A sound interpretation first checks whether the sibling sharing states and proposed transitions fit a consistent inheritance model. It then uses marker support, uncertainty intervals, distance, and cousin evidence to assess competing explanations.

@@ -1,5 +1,10 @@
 # visual-phaser
 
+RP selection has an optional `RP_SET_RULES = 'improved'` mode for three or more full
+siblings on autosomes. The default, `'legacy'`, preserves the existing selector.
+The new logic is isolated in `vp_recombination.py`; see
+[RP rules and limitations](RECOMBINATION_README.md#optional-rp-event-rules).
+
 1. Introduction
 
   Visual_Phaser.V*.py is a specialized bioinformatics application designed for

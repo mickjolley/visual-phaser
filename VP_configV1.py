@@ -51,6 +51,12 @@ Default = 750. Independent of RESOLUTION and cM/base-pair display mode.
 Grouped NIR/HIR transitions use their BP midpoint. Nearby FIR transitions from
 different pairings with a common sibling use one RP at the first FIR coordinate.
 FIR edges from the same pairing stay separate; all segment graphics stay unchanged.
+With RP_SET_RULES = 'improved', this is an association allowance: directed
+transitions and intervening evidence can require distinct RPs within that distance.
+
+RP_SET_RULES: 'legacy' keeps the existing RP selector (default if omitted).
+'improved' enables modular event rules for three or more full siblings on autosomes,
+with uncertainty diagnostics and Bhérer map context. X uses legacy rules.
 
 AUTO_RP_ASSIGN: Set AUTO_RP_ASSIGN to True if automatic assignment of
 recombination points is desired.
@@ -139,7 +145,7 @@ RESOLUTION = 1
 # Calculate RPs in either display mode. Cousin appends keep the saved columns.
 AUTO_REC_PNTS = True
 
-# RP grouping distance in kb; FIR groups use the first detected FIR coordinate.
+# RP association distance in kb; improved evidence can keep nearby events separate.
 ARP_TOLERANCE = 750
 
 # Set AUTO_RP_ASSIGN to True if automatic assignment of recombination points is
@@ -180,6 +186,12 @@ SAVE_SEG_FILES = True
 
 # Opt in to UNKNOWN handling only; existing configs without this use 'legacy'.
 UNKNOWN_SNPS = 'legacy'  # Choose 'improved' to test; segment/RP results may change.
+
+# Opt-in modular RP event rules for three or more full siblings on autosomes.
+# Missing setting uses legacy. Segment detection/graphics are unchanged.
+# Improved uses directed transition evidence and records Bhérer map context;
+# ARP_TOLERANCE is an association distance, never an automatic merge rule.
+RP_SET_RULES = 'legacy'  # 'legacy' or 'improved'; independent of UNKNOWN_SNPS.
 
 """""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
 You shouldn't have to change the parameters below.

@@ -72,6 +72,9 @@ _cfg = _load_runtime_config_module()
 UNKNOWN_SNPS = getattr(_cfg, 'UNKNOWN_SNPS', 'legacy')
 if UNKNOWN_SNPS not in ('legacy', 'improved'):
     raise ValueError("UNKNOWN_SNPS must be 'legacy' or 'improved'")
+RP_SET_RULES = getattr(_cfg, 'RP_SET_RULES', 'legacy')
+if RP_SET_RULES not in ('legacy', 'improved'):
+    raise ValueError("RP_SET_RULES must be 'legacy' or 'improved'")
 (
     FILES_PATH, WORKING_DIRECTORY, MAP_PATH, SIBLINGS, PHASED_FILES,
     EVIL_TWINS, COUSINS, CHROMOSOMES, EXCEL_FILE_NAME, SHOW_NO_MATCHES,
@@ -839,6 +842,7 @@ def thread_chromosome(chrom, match_pairs, individuals, files_path, map_positions
 
     # Preserve upstream RP detection; draw independently in genomic coordinates.
     all_rps, all_rnames, all_rtypes, pair_images = [], [], [], []
+    rp_pair_plots, rp_decisions = [], []
     wdir = config_params['WORKING_DIRECTORY'] + "/"
     plot_positions = np.array([])
     for q, (pair_name, _, _, _, _, _) in enumerate(tracks):
@@ -850,14 +854,29 @@ def thread_chromosome(chrom, match_pairs, individuals, files_path, map_positions
         all_rtypes.extend('fir' if 'orange' in (bars[index-1], bars[index]) else 'nir_hir'
                           for index in rps)
         plot_positions = dplot['position'].to_numpy()
+        if config_params.get('RP_SET_RULES', 'legacy') == 'improved':
+            rp_pair_plots.append((pair_name, dplot))
     last_dplot_len = len(plot_positions)
     layout = config_params.get('SAVED_LAYOUTS', {}).get('Chr%s' % chrom)
     labels = {}
     if layout is None:
         selected = []
         if config_params['AUTO_REC_PNTS']:
-            selected, labels = select_rp_boundaries(all_rps, all_rnames, plot_positions,
-                chr_len, config_params['ARP_TOLERANCE'], config_params['AUTO_RP_ASSIGN'], siblings, all_rtypes)
+            if config_params.get('RP_SET_RULES', 'legacy') == 'improved' and chrom != 23:
+                from vp_recombination import select_improved_rp_boundaries
+                selected, labels, rp_decisions = select_improved_rp_boundaries(
+                    rp_pair_plots, chr_len, config_params['ARP_TOLERANCE'],
+                    config_params['AUTO_RP_ASSIGN'], siblings, chrom,
+                    segment_tables=tables_data, fir_snp_min=config_params['FIR_SNP_MIN'])
+                retained = [item for item in rp_decisions if item['status'] == 'retained']
+                unresolved = sum(bool(item['unresolved']) for item in retained)
+                dismissed = len(rp_decisions)-len(retained)
+                print(f'[VP_RP] Chr{chrom}: {len(selected)} improved RPs; {dismissed} suspect candidates dismissed; {unresolved} retained events with uncertainty (see RP decisions JSON)', flush=True)
+            else:
+                selected, labels = select_rp_boundaries(all_rps, all_rnames, plot_positions,
+                    chr_len, config_params['ARP_TOLERANCE'], config_params['AUTO_RP_ASSIGN'], siblings, all_rtypes)
+                if config_params.get('RP_SET_RULES', 'legacy') == 'improved':
+                    rp_decisions = [{'rule': 'legacy_X_fallback', 'reason': 'Autosomal improved rules do not apply to X'}]
         width = 1000 * config_params['RESOLUTION']
         if config_params['CHROM_TRUE_SIZE']:
             factor = ((float(map_cms[-1])-float(map_cms[0]))/config_params['REFERENCE_CM']
@@ -880,6 +899,7 @@ def thread_chromosome(chrom, match_pairs, individuals, files_path, map_positions
         'chrom': chrom, 'tables': tables_data, 'pair_images': pair_images,
         'arp_info': (all_rps, all_rnames, last_dplot_len),
         'layout': layout, 'rp_labels': labels, 'generated_images': generated,
+        'rp_decisions': rp_decisions,
         'dxtot_pairs': list(dxtot['pair'].unique()) if len(dxtot) > 0 else []
     }
 
@@ -1048,6 +1068,10 @@ def export_segments(segments, working_directory, excel_file_name, run_parameters
 if __name__ == "__main__":
     start_time = time.time()
     print(f"UNKNOWN_SNPS = {UNKNOWN_SNPS}", flush=True)
+    print(f"RP_SET_RULES = {RP_SET_RULES}", flush=True)
+    if RP_SET_RULES == 'improved' and AUTO_REC_PNTS and not COUSINS and (len(SIBLINGS) < 3 or len(set(SIBLINGS)) != len(SIBLINGS)):
+        print('[VP_CONFIG_ERROR] Improved RP rules require at least three distinct full siblings. Select legacy for two siblings.', flush=True)
+        sys.exit(2)
     FILES_PATH, WORKING_DIRECTORY, MAP_PATH = map(os.path.normpath, [FILES_PATH, WORKING_DIRECTORY, MAP_PATH])
     wdir = WORKING_DIRECTORY + "/"
 
@@ -1151,6 +1175,7 @@ if __name__ == "__main__":
         'HIR_CUTOFF': HIR_CUTOFF, 'FIR_CUTOFF': FIR_CUTOFF, 'X_HIR_CUTOFF': X_HIR_CUTOFF, 'X_FIR_CUTOFF': X_FIR_CUTOFF,
         'HIR_SNP_MIN': HIR_SNP_MIN, 'FIR_SNP_MIN': FIR_SNP_MIN, 'MM_DIST': MM_DIST, 'NO_CALL': NO_CALL,
         'UNKNOWN_SNPS': UNKNOWN_SNPS,
+        'RP_SET_RULES': RP_SET_RULES,
         'REPAIR_FILES': REPAIR_FILES, 'MERGE_FILES': MERGE_FILES, 'RESOLUTION': RESOLUTION, 'SCALE_ON': SCALE_ON,
         'CHROM_TRUE_SIZE': CHROM_TRUE_SIZE, 'LINEAR_CHROMOSOME': LINEAR_CHROMOSOME, 'WORKING_DIRECTORY': WORKING_DIRECTORY,
         'AUTO_REC_PNTS': AUTO_REC_PNTS, 'AUTO_RP_ASSIGN': AUTO_RP_ASSIGN, 'ARP_TOLERANCE': ARP_TOLERANCE,
@@ -1276,6 +1301,7 @@ if __name__ == "__main__":
             'hir_snp_min': HIR_SNP_MIN, 'fir_snp_min': FIR_SNP_MIN,
             'mm_dist': MM_DIST, 'no_call': NO_CALL, 'repair_files': REPAIR_FILES,
             'unknown_snps': UNKNOWN_SNPS,
+            'rp_set_rules': RP_SET_RULES,
             'merge_files': MERGE_FILES,
         })
     
@@ -1290,6 +1316,11 @@ if __name__ == "__main__":
         wb.save(buffer)
         with zipfile.ZipFile(buffer) as archive:
             write_archive(xlname, {name: archive.read(name) for name in archive.namelist()})
+    if RP_SET_RULES == 'improved' and not COUSINS:
+        from vp_recombination import write_decisions
+        decisions_path = os.path.join(WORKING_DIRECTORY, EXCEL_FILE_NAME+'_rp_decisions.json')
+        write_decisions(decisions_path, chromosome_results)
+        print('[VP_RP] Decisions: '+decisions_path, flush=True)
     delete_images(generated_images)
     total_time = time.time() - start_time
     print(f"\nTotal elapsed time = {total_time//60:.0f} min {total_time % 60: .0f} sec.", flush=True)

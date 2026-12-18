@@ -199,6 +199,13 @@ sudo dnf install python3-wxpython
 
 ## Development Notes
 
+`RP_SET_RULES` in Generation Options selects `legacy` (default) or the opt-in
+`improved` RP event rules for three or more full siblings on autosomes. Older configs
+load as legacy; saving adds the optional setting. X uses legacy rules, and
+cousin append uses the saved reference layout. Improved mode writes an RP
+decisions JSON alongside a generated sibling workbook. See
+[the rule documentation](RECOMBINATION_README.md#optional-rp-event-rules).
+
 ### Customizing UI
 
 - Update layout/control code directly in `VP_Config_GUI.py`

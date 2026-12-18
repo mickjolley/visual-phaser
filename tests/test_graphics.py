@@ -105,14 +105,16 @@ def make_inputs(folder):
 
 def run_engine(folder, inputs, output, maps, name, cm, cousins=False, chroms=(1, 2),
                resolution=1, tolerance_kb=750, unknown_snps=None, save_segments=False,
-               show_no_matches=True):
+               show_no_matches=True, rp_set_rules=None, siblings=None):
     config = folder/(name+'_config.py')
     config.write_text('\n'.join([
         'from VP_configV1 import *',
         'del UNKNOWN_SNPS' if unknown_snps is None else 'UNKNOWN_SNPS = '+repr(unknown_snps),
+        'del RP_SET_RULES' if rp_set_rules is None else 'RP_SET_RULES = '+repr(rp_set_rules),
         'FILES_PATH = '+repr(str(inputs)), 'WORKING_DIRECTORY = '+repr(str(output)),
         'MAP_PATH = '+repr(str(maps)), 'EXCEL_FILE_NAME = '+repr(name),
-        "SIBLINGS = ['A', 'B', 'C']", "COUSINS = ['X']" if cousins else 'COUSINS = []',
+        'SIBLINGS = '+repr(['A', 'B', 'C'] if siblings is None else siblings),
+        "COUSINS = ['X']" if cousins else 'COUSINS = []',
         'PHASED_FILES = []', 'EVIL_TWINS = []', 'CHROMOSOMES = '+repr(list(chroms)),
         'LINEAR_CHROMOSOME = '+repr(cm), 'CHROM_TRUE_SIZE = False',
         'RESOLUTION = '+repr(resolution), 'AUTO_REC_PNTS = True',

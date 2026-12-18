@@ -159,3 +159,7 @@ NEED HELP?
 3. Visit: https://github.com/mickjolley/visual-phaser
 
 ================================================================================
+RP event rules: choose RP_SET_RULES = 'legacy' (default) or 'improved' in
+Generation Options. Improved is for three full siblings on autosomes; X uses
+legacy and cousin append retains the saved reference layout. See
+RECOMBINATION_README.md for rules, uncertainty and the RP decisions JSON.

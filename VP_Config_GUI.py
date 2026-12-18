@@ -32,7 +32,7 @@ TOOLTIPS = {
     'MERGE_FILES': 'True to merge DNA files before comparison.',
     'RESOLUTION': 'Resolution value. Recommended below 10 for normalized size.',
     'AUTO_REC_PNTS': 'True to calculate recombination points automatically.',
-    'ARP_TOLERANCE': 'RP grouping distance in kb (default 750). NIR/HIR groups use the midpoint. Nearby FIR edges from different pairings with a common sibling use the first FIR coordinate; same-pair FIR edges stay separate.',
+    'ARP_TOLERANCE': 'RP association distance in kb (default 750). Legacy uses distance grouping; improved also checks directed transitions and intervening evidence, so nearby events can stay separate. NIR/HIR groups use the midpoint; FIR-supported events retain a FIR anchor.',
     'AUTO_RP_ASSIGN': 'True to assign recombination points automatically.',
     'REPAIR_FILES': 'True to repair isolated NIR and HIR SNPs.',
     'HIR_CUTOFF': 'HIR minimum segment length in cM.',
@@ -49,6 +49,7 @@ TOOLTIPS = {
     'MM_DIST': 'Mismatch distance in Kbs.',
     'NO_CALL': 'Character assigned to no-calls in phased files.',
     'UNKNOWN_SNPS': 'legacy preserves upstream results; improved ignores no-calls in repair and segment support. Segment and RP results may change.',
+    'RP_SET_RULES': 'legacy preserves current RP selection; improved uses directed transitions for three or more full siblings on autosomes. All sibling comparisons are checked. ARP_TOLERANCE associates evidence, not automatic merges. X uses legacy rules.',
 }
 
 
@@ -126,7 +127,8 @@ def create(parent):
  wxID_VPCONFIGBOAFRAMEXFIRCUTOFFSPIN, wxID_VPCONFIGBOAFRAMEXHIRCUTOFFLABEL,
  wxID_VPCONFIGBOAFRAMEXHIRCUTOFFSPIN,
  wxID_VPCONFIGBOAFRAMEUNKNOWNSNPSLABEL, wxID_VPCONFIGBOAFRAMEUNKNOWNSNPSCOMBO,
-] = [wx.NewIdRef() for _init_ctrls in range(87)]
+ wxID_VPCONFIGBOAFRAMERPSETRULESLABEL, wxID_VPCONFIGBOAFRAMERPSETRULESCOMBO,
+] = [wx.NewIdRef() for _init_ctrls in range(89)]
 
 
 [wxID_VPCONFIGBOAFRAMEEXITITEM, wxID_VPCONFIGBOAFRAMELOADITEM,
@@ -240,6 +242,9 @@ class VPConfigBoaFrame(wx.Frame):
         parent.Add(self.unknownSnpsLabel, 0, border=5,
               flag=int(wx.ALIGN_CENTER_VERTICAL) | int(wx.ALL))
         parent.Add(self.unknownSnpsCombo, 0, border=5, flag=wx.ALL)
+        parent.Add(self.rpSetRulesLabel, 0, border=5,
+              flag=int(wx.ALIGN_CENTER_VERTICAL) | int(wx.ALL))
+        parent.Add(self.rpSetRulesCombo, 0, border=5, flag=wx.ALL)
 
     def _init_coll_actionsSizer_Items(self, parent):
         # generated method, don't edit
@@ -402,7 +407,7 @@ class VPConfigBoaFrame(wx.Frame):
         self.chromosomesSizer.Add(self.chromosomesText, 0, border=5,
               flag=int(wx.LEFT) | int(wx.RIGHT) | int(wx.BOTTOM) | int(wx.EXPAND))
 
-        self.boolGridSizer = wx.FlexGridSizer(cols=2, hgap=8, rows=14, vgap=0)
+        self.boolGridSizer = wx.FlexGridSizer(cols=2, hgap=8, rows=0, vgap=0)
 
         self.numericGridSizer = wx.FlexGridSizer(cols=2, hgap=8, rows=10,
               vgap=0)
@@ -825,6 +830,17 @@ class VPConfigBoaFrame(wx.Frame):
               pos=wx.Point(214, 447), size=wx.Size(120, 21),
               style=wx.CB_READONLY, value='legacy')
 
+        self.rpSetRulesLabel = wx.StaticText(label='RP_SET_RULES',
+              id=wxID_VPCONFIGBOAFRAMERPSETRULESLABEL,
+              name='rpSetRulesLabel', parent=self.boolPanel,
+              pos=wx.Point(13, 480), size=wx.Size(183, 17), style=0)
+
+        self.rpSetRulesCombo = wx.ComboBox(choices=['legacy', 'improved'],
+              id=wxID_VPCONFIGBOAFRAMERPSETRULESCOMBO,
+              name='rpSetRulesCombo', parent=self.boolPanel,
+              pos=wx.Point(214, 478), size=wx.Size(120, 21),
+              style=wx.CB_READONLY, value='legacy')
+
         self.staticLine1 = wx.StaticLine(id=wxID_VPCONFIGBOAFRAMESTATICLINE1,
               name='staticLine1', parent=self, pos=wx.Point(0, 561),
               size=wx.Size(755, 2), style=0)
@@ -944,6 +960,7 @@ class VPConfigBoaFrame(wx.Frame):
             'MM_DIST': self.mmDistSpin,
             'NO_CALL': self.noCallText,
             'UNKNOWN_SNPS': self.unknownSnpsCombo,
+            'RP_SET_RULES': self.rpSetRulesCombo,
         }
 
     def _apply_tooltips(self):
@@ -1011,8 +1028,8 @@ class VPConfigBoaFrame(wx.Frame):
         return repr(str(value))
 
     def _collect_control_value(self, var_name, control):
-        if var_name == 'UNKNOWN_SNPS' and control.GetValue() not in ('legacy', 'improved'):
-            raise ValueError("UNKNOWN_SNPS must be 'legacy' or 'improved'")
+        if var_name in ('UNKNOWN_SNPS', 'RP_SET_RULES') and control.GetValue() not in ('legacy', 'improved'):
+            raise ValueError("%s must be 'legacy' or 'improved'" % var_name)
         if var_name in LIST_FIELDS:
             return self._split_comma_list(control.GetValue())
         if var_name in LINE_LIST_FIELDS:
@@ -1027,8 +1044,8 @@ class VPConfigBoaFrame(wx.Frame):
         return control.GetValue()
 
     def _populate_control(self, var_name, control, value):
-        if var_name == 'UNKNOWN_SNPS' and value not in ('legacy', 'improved'):
-            raise ValueError("UNKNOWN_SNPS must be 'legacy' or 'improved'")
+        if var_name in ('UNKNOWN_SNPS', 'RP_SET_RULES') and value not in ('legacy', 'improved'):
+            raise ValueError("%s must be 'legacy' or 'improved'" % var_name)
         if var_name in LIST_FIELDS:
             control.SetValue(', '.join(str(item) for item in value))
         elif var_name in LINE_LIST_FIELDS:
@@ -1042,7 +1059,7 @@ class VPConfigBoaFrame(wx.Frame):
 
     def _update_config_lines(self, lines):
             updated_lines = []
-            unknown_written = False
+            written_modes = set()
             pattern = re.compile(r'^([A-Z_]+)\s*=')
             for line in lines:
                   match = pattern.match(line)
@@ -1051,8 +1068,8 @@ class VPConfigBoaFrame(wx.Frame):
                         continue
 
                   var_name = match.group(1)
-                  if var_name == 'UNKNOWN_SNPS':
-                        unknown_written = True
+                  if var_name in ('UNKNOWN_SNPS', 'RP_SET_RULES'):
+                        written_modes.add(var_name)
                   if var_name == 'SCALE_FACTOR':
                         continue
                   control = self.controls.get(var_name)
@@ -1062,12 +1079,13 @@ class VPConfigBoaFrame(wx.Frame):
 
                   value = self._collect_control_value(var_name, control)
                   updated_lines.append('%s = %s\n' % (var_name, self._format_value(var_name, value)))
-            control = self.controls.get('UNKNOWN_SNPS')
-            if not unknown_written and control is not None:
-                  if updated_lines and not updated_lines[-1].endswith('\n'):
-                        updated_lines.append('\n')
-                  value = self._collect_control_value('UNKNOWN_SNPS', control)
-                  updated_lines.append('UNKNOWN_SNPS = %s\n' % self._format_value('UNKNOWN_SNPS', value))
+            for var_name in ('UNKNOWN_SNPS', 'RP_SET_RULES'):
+                  control = self.controls.get(var_name)
+                  if var_name not in written_modes and control is not None:
+                        if updated_lines and not updated_lines[-1].endswith('\n'):
+                              updated_lines.append('\n')
+                        value = self._collect_control_value(var_name, control)
+                        updated_lines.append('%s = %s\n' % (var_name, self._format_value(var_name, value)))
             return updated_lines
 
     def _validate_comma_only_fields(self):
@@ -1110,7 +1128,7 @@ class VPConfigBoaFrame(wx.Frame):
             for var_name, control in self.controls.items():
                 if var_name in local_dict:
                     self._populate_control(var_name, control, local_dict[var_name])
-                elif var_name == 'UNKNOWN_SNPS':
+                elif var_name in ('UNKNOWN_SNPS', 'RP_SET_RULES'):
                     self._populate_control(var_name, control, 'legacy')
             self._loading_controls = False
 
