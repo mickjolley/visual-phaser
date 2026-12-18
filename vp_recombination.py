@@ -212,6 +212,102 @@ def _observed_states(evidence, bp):
     return {item.pair: item.state_at(bp) for item in evidence}
 
 
+def segment_absence_candidates(before, after, common, paired_model, siblings):
+    """A black band reports no accepted segment, not proven IBD0.
+
+    Keep positive HIR/FIR calls as constraints; relax absence of a reported
+    segment only for a provisional assignment. Detection and grouping are intact.
+    """
+    relaxed_before = {pair: None if state == 0 else state for pair, state in before.items()}
+    relaxed_after = {pair: None if state == 0 else state for pair, state in after.items()}
+    return common & paired_model & single_event_siblings(relaxed_before, relaxed_after, siblings)
+
+
+def apply_legacy_assignment_fallback(retained, transitions, evidence, tolerance):
+    """Fill unresolved labels using upstream vote windows and stable tie order.
+
+    Run after selection/quality checks: provisional votes cannot justify merging
+    or dismissing RPs. Keep the model candidates and votes for inspection.
+    """
+    pair_order = {item.pair: index for index, item in enumerate(evidence)}
+    ordered = sorted(transitions, key=lambda item: (pair_order[item.pair], item.bp))
+    vote_anchors = {}
+    previous = 0
+    for bp in sorted({item.bp for item in transitions}):
+        if bp-previous >= tolerance:
+            previous = bp
+        vote_anchors[bp] = previous or bp
+    for decision in retained:
+        if decision['assignment'] is not None:
+            continue
+        fir_points = [item['position_bp'] for item in decision['evidence']
+                      if 'FIR' in (item['before'], item['after'])]
+        point = min(fir_points) if fir_points else decision['start_bp']
+        anchor = vote_anchors[point]
+        votes = Counter(kit for item in ordered if abs(item.bp-anchor) < max(1, tolerance)
+                        for kit in item.pair)
+        # Every selected event includes an observed transition in this window.
+        winner, count = votes.most_common(1)[0]
+        decision['assignment'] = winner
+        decision['assignment_basis'] = 'legacy_vote_fallback'
+        decision['provisional_assignment'] = True
+        decision['legacy_vote'] = dict(anchor_bp=anchor, votes=dict(votes),
+            tied_siblings=[kit for kit, total in votes.items() if total == count],
+            tie_break='first_in_pair_iteration_order',
+            winner_outside_model_candidates=winner not in decision['assignment_candidates'])
+        decision['unresolved'].append(
+            'Provisional legacy vote: inheritance checks did not identify one sibling; tied votes use original pair order')
+
+
+def displayed_assignments(retained, assign):
+    """One sibling label per displayed RP, preserving supported assignments."""
+    if not assign:
+        return {}
+    labels = {}
+    for position in {item['position_bp'] for item in retained}:
+        events = [item for item in retained if item['position_bp'] == position]
+        if len(events) == 1 and events[0]['assignment'] is not None:
+            labels[position] = events[0]['assignment']
+        else:
+            # One worksheet boundary can hold only one label. Prefer a supported
+            # assignment over a fallback; preserve conflicting explanations.
+            chosen = min(events, key=lambda item: item['assignment_basis'] == 'legacy_vote_fallback')
+            labels[position] = chosen['assignment']
+    return labels
+
+
+def anchor_to_fir_endpoint(decision, segment_tables, preceding_rp=0):
+    """Use a reported FIR end inside the first detected transition's marker bin.
+
+    Apply only to the retained net-crossover candidate. A display-bin boundary
+    is a fallback when no unambiguous segment endpoint supports that boundary.
+    """
+    candidates = []
+    for transition in decision['evidence']:
+        if (transition['before'], transition['after']) != ('FIR', 'HIR'):
+            continue
+        previous = transition['previous_display_marker_bp']
+        for pair, _, fir in segment_tables:
+            if pair != transition['pair'] or fir.empty:
+                continue
+            matches = [(int(row['Start Mb']), int(row['Finish Mb']))
+                for _, row in fir.iterrows()
+                if int(row['Start Mb']) <= previous <= int(row['Finish Mb'])
+                and preceding_rp < int(row['Finish Mb']) <= decision['position_bp']
+                and int(row['Finish Mb']) <= transition['position_bp']]
+            if len(matches) == 1:
+                start, end = matches[0]
+                candidates.append((end, pair, start))
+    if not candidates:
+        return
+    end, pair, start = min(candidates)
+    decision['plot_position_bp'] = decision['position_bp']
+    decision['position_bp'] = end
+    decision['placement'] = 'fir_segment_endpoint'
+    decision['endpoint_anchor'] = dict(pair=pair, segment_start_bp=start,
+                                       segment_end_bp=end, source='FIR_segment_table')
+
+
 def dismiss_suspect_clusters(decisions, evidence, chromosome,
                              segment_tables, fir_snp_min, archive_path=None):
     """Dismiss tightly clustered FIR/HIR reversals with a marginal FIR island.
@@ -222,8 +318,9 @@ def dismiss_suspect_clusters(decisions, evidence, chromosome,
     barely above the configured support cutoff. A short map span alone is never
     enough. This heuristic does not read or claim to verify prior cousin phasing.
 
-    Dismissed candidates remain in diagnostics. A net difference between the
-    detected flanks is left unresolved; no replacement RP is fabricated.
+    Suppress the two short reversals, retaining the first candidate when the
+    flanks support one net crossover in that sibling. This retains an observed
+    boundary, without inventing a replacement coordinate or resolving its error.
     """
     for item in decisions:
         item['status'] = 'retained'
@@ -290,14 +387,29 @@ def dismiss_suspect_clusters(decisions, evidence, chromosome,
                 or max(item['start_bp'] for item in islands) >= min(item['end_bp'] for item in islands)):
             index += 1
             continue
-        review.update(decision='dismissed', reason='rapid_same_sibling_reversals_with_marginal_fir_island',
+        siblings = sorted({kit for item in evidence for kit in item.pair})
+        net_model = single_event_siblings(_observed_states(evidence, lo-1),
+                                         _observed_states(evidence, hi), siblings)
+        if net_model != {assignment}:
+            index += 1
+            continue
+        anchor_to_fir_endpoint(cluster[0], segment_tables,
+                               decisions[index-1]['position_bp'] if index else 0)
+        retained_position = cluster[0]['position_bp']
+        review.update(decision='collapsed_to_one_candidate',
+            reason='rapid_same_sibling_reversals_with_marginal_fir_island',
             fir_snp_min=fir_snp_min, marginal_support_limit=support_limit, fir_islands=islands,
             detected_flanks_differ=cluster[0]['observed_before'] != cluster[-1]['observed_after'],
+            net_crossover_sibling=assignment, retained_position_bp=retained_position,
             replacement_rp_inferred=False)
-        for item in cluster:
+        cluster[0]['cluster_quality_review'] = review.copy()
+        cluster[0]['unresolved'].append(
+            'One net crossover is supported across the suspect cluster; first observed candidate retained provisionally, exact endpoint uncertain')
+        for item in cluster[1:]:
             item['status'] = 'dismissed_suspect_cluster'
             item['cluster_quality_review'] = review.copy()
-            item['unresolved'].append('Suspect cluster dismissed; detected band flanks remain uncertain and no replacement RP was inferred')
+            item['unresolved'].append(
+                'Brief reversal suppressed; first candidate retained for the net crossover, detected bands unchanged')
         index += 3  # Never chain overlapping windows into a larger dismissal.
 
 
@@ -360,6 +472,14 @@ def select_improved_rp_boundaries(pair_plots, chromosome_length, tolerance_kb,
                                               {t.pair: t.after for t in group}, siblings)
         supported = common & paired_model if len(group) > 1 else full_model & common
         assignment = next(iter(supported)) if len(supported) == 1 else None
+        relaxed = set()
+        if assignment is None:
+            relaxed = segment_absence_candidates(before, after, common, paired_model, siblings)
+            if len(relaxed) == 1:
+                assignment = next(iter(relaxed))
+        provisional = assignment is not None and assignment in relaxed
+        candidates = sorted({assignment} if assignment is not None else
+                            relaxed or (common & paired_model) or common)
         unresolved = []
         if not inheritance_consistent(before, siblings) or not inheritance_consistent(after, siblings):
             unresolved.append('Detected surrounding states conflict with full-sibling inheritance; endpoints remain uncertain')
@@ -367,6 +487,8 @@ def select_improved_rp_boundaries(pair_plots, chromosome_length, tolerance_kb,
             unresolved.append('Complete surrounding observations do not establish one crossover')
         if assignment is None:
             unresolved.append('Sibling assignment is unresolved')
+        if provisional:
+            unresolved.append('Provisional assignment treats absence of a reported HIR/FIR segment as uncertain, not definite NIR')
         if assign and assignment is not None:
             labels[position] = assignment
         cm, status = map_separation(chromosome, lo, hi, archive_path)
@@ -389,7 +511,9 @@ def select_improved_rp_boundaries(pair_plots, chromosome_length, tolerance_kb,
                             if min(fixed.bp, other.bp) < t.bp < max(fixed.bp, other.bp)
                             and not (set(fixed.pair) & set(other.pair)).intersection(t.pair)})))
         decisions.append(dict(position_bp=position, assignment=assignment,
-            assignment_basis=('joint_single_crossover_model' if assignment in full_model else
+            assignment_candidates=candidates, provisional_assignment=provisional,
+            assignment_basis=('segment_absence_relaxed_model' if provisional else
+                              'joint_single_crossover_model' if assignment in full_model else
                               'paired_transition_intersection' if assignment is not None else 'unresolved'),
             placement='fir_anchor' if fir_points else 'nir_hir_midpoint',
             start_bp=lo, end_bp=hi, separation_kb=(hi-lo)/1000,
@@ -406,14 +530,14 @@ def select_improved_rp_boundaries(pair_plots, chromosome_length, tolerance_kb,
     dismiss_suspect_clusters(decisions, evidence, chromosome,
                              segment_tables, fir_snp_min, archive_path)
     retained = [item for item in decisions if item['status'] == 'retained']
+    apply_legacy_assignment_fallback(retained, transitions, evidence, tolerance)
     positions = sorted({item['position_bp'] for item in retained})
-    labels = {bp: label for bp, label in labels.items() if bp in positions}
     # Different events at an identical display coordinate cannot occupy separate
     # columns. Keep the evidence and disclose this rather than inventing a SNP.
     for decision in retained:
         if sum(item['position_bp'] == decision['position_bp'] for item in retained) > 1:
             decision['unresolved'].append('Multiple event explanations share one display coordinate')
-            labels.pop(decision['position_bp'], None)
+    labels = displayed_assignments(retained, assign)
     return positions, labels, sorted(decisions, key=lambda item: item['position_bp'])
 
 

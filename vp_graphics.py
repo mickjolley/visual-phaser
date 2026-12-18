@@ -8,6 +8,7 @@ import math
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from openpyxl.drawing.image import Image as XLImage
+from openpyxl.comments import Comment
 from openpyxl.drawing.spreadsheet_drawing import AnchorMarker, TwoCellAnchor
 from openpyxl.styles import Alignment, Font
 from openpyxl.utils import get_column_letter
@@ -29,24 +30,46 @@ def column_pixels(width):
     return int((256 * width + 18) / 256 * 7)
 
 
-def make_layout(end, rp_bp, width, linear_cm, map_bp, map_cm, siblings):
+def first_covered_position(tracks):
+    """Shared display origin: earliest covered interval in any sibling track."""
+    starts = []
+    for _, positions, states, _, _, coverage in tracks:
+        if coverage is None:
+            positions = np.asarray(positions)
+            observed = np.asarray(states) != 'grey'
+        else:
+            positions, observed = (np.asarray(values) for values in coverage)
+        if len(positions) < 2:
+            continue
+        covered = (observed[:-1] & observed[1:] & (np.diff(positions) <= 1000000)
+                   & (np.diff(positions) > 0))
+        if covered.any():
+            starts.append(int(positions[:-1][covered][0]))
+    return min(starts) if starts else 0
+
+
+def make_layout(end, rp_bp, width, linear_cm, map_bp, map_cm, siblings, start=0):
     if end <= 0 or not math.isfinite(width) or width <= 0:
         raise ValueError('Chromosome length and display width must be positive')
+    if not 0 <= start < end:
+        raise ValueError('Graphic start must precede the chromosome end')
     bp, cm = np.asarray(map_bp), np.asarray(map_cm)
     if linear_cm and (len(bp) < 2 or len(bp) != len(cm)
                       or not np.isfinite(bp).all() or not np.isfinite(cm).all()
                       or (np.diff(bp) <= 0).any() or (np.diff(cm) < 0).any()
                       or cm[-1] <= cm[0]):
         raise ValueError('cM-linear graphics require an increasing genetic map')
-    layout = {'version': 1, 'mode': 'cm' if linear_cm else 'bp', 'end': int(end),
+    layout = {'version': 1, 'mode': 'cm' if linear_cm else 'bp', 'start': int(start), 'end': int(end),
               'map_bp': bp.tolist() if linear_cm else [],
               'map_cm': cm.tolist() if linear_cm else [], 'siblings': list(siblings)}
-    rps = sorted({int(p) for p in rp_bp if 0 < p < end})
-    edges = [0] + rps + [int(end)]
-    lo, hi = float(coordinate(0, layout)), float(coordinate(end, layout))
+    rps = sorted({int(p) for p in rp_bp if start < p < end})
+    edges = [int(start)] + rps + [int(end)]
+    lo, hi = float(coordinate(start, layout)), float(coordinate(end, layout))
+    if hi <= lo:
+        raise ValueError('Graphic interval must span a positive mapped distance')
     # Split very wide blocks to respect Excel's 255-character column limit.
     # The extra display columns do not create extra RP candidates or labels.
-    boundaries = [0]
+    boundaries = [int(start)]
     for a, b in zip(edges, edges[1:]):
         ca, cb = float(coordinate(a, layout)), float(coordinate(b, layout))
         count = max(1, math.ceil((cb-ca)/(hi-lo) * width / 1700))
@@ -138,7 +161,8 @@ def scale_image(layout, path):
     pixels = layout['pixels'][-1]
     image = Image.new('RGB', (pixels, 35), 'white')
     draw, font = ImageDraw.Draw(image), ImageFont.load_default()
-    start, end = float(coordinate(0, layout)), float(coordinate(layout['end'], layout))
+    start = float(coordinate(layout['boundaries'][0], layout))
+    end = float(coordinate(layout['end'], layout))
     target = (end-start)/max(2, pixels//100)
     power = 10**math.floor(math.log10(target))
     major = next(n*power for n in (1, 2, 5, 10) if n*power >= target)
@@ -164,7 +188,7 @@ def set_columns(ws, layout, scale_on):
     if scale_on:
         ws['G1'], ws['G2'] = 'Scale (%s)' % unit, 'RP position (%s)' % unit
         ws.column_dimensions['G'].width = max(ws.column_dimensions['G'].width, len(ws['G2'].value)+2)
-        for bp in [0]+layout['rps']+[layout['end']]:
+        for bp in [layout['boundaries'][0]]+layout['rps']+[layout['end']]:
             col = 8+layout['boundaries'].index(bp)
             cell = ws.cell(2, col, display_position(bp, layout))
             cell.alignment = Alignment(horizontal='left')
@@ -180,7 +204,7 @@ def add_image(ws, path, row, layout):
     ws.add_image(image)
 
 
-def add_rp_labels(ws, layout, labels, siblings):
+def add_rp_labels(ws, layout, labels, siblings, decisions=None):
     # Preserve the upstream manual-row layout and RP label convention.
     row = max((r for r in range(1, ws.max_row+1) if ws.cell(r, 7).value is not None), default=0)+3
     width_row = row+len(siblings)*3
@@ -193,3 +217,11 @@ def add_rp_labels(ws, layout, labels, siblings):
         col = 7+layout['boundaries'].index(bp)
         cell = ws.cell(row, col, label)
         cell.alignment, cell.font = Alignment(horizontal='right'), Font(bold=True)
+        notes = [item for item in (decisions or [])
+                 if item.get('status') == 'retained' and item['position_bp'] == bp]
+        if notes:
+            text = []
+            for item in notes:
+                text.append('Assignment basis: ' + item['assignment_basis'])
+                text.extend(item['unresolved'])
+            cell.comment = Comment('\n'.join(text), 'Visual Phaser')

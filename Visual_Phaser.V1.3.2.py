@@ -27,7 +27,7 @@ import multiprocessing
 import threading
 import json
 from openpyxl.cell.cell import Cell
-from vp_graphics import make_layout, chromosome_image, scale_image, set_columns, add_image, add_rp_labels
+from vp_graphics import make_layout, first_covered_position, chromosome_image, scale_image, set_columns, add_image, add_rp_labels
 from vp_workbook import write_layouts, read_cousin_layouts, append_workbook, write_archive
 
 def confirm_reference_overwrite(path):
@@ -878,12 +878,17 @@ def thread_chromosome(chrom, match_pairs, individuals, files_path, map_positions
                 if config_params.get('RP_SET_RULES', 'legacy') == 'improved':
                     rp_decisions = [{'rule': 'legacy_X_fallback', 'reason': 'Autosomal improved rules do not apply to X'}]
         width = 1000 * config_params['RESOLUTION']
+        graphic_start = first_covered_position(tracks)
+        # Preserve any earlier selected boundary rather than dropping RP evidence.
+        if selected:
+            graphic_start = min(graphic_start, max(0, min(selected)-1))
         if config_params['CHROM_TRUE_SIZE']:
-            factor = ((float(map_cms[-1])-float(map_cms[0]))/config_params['REFERENCE_CM']
-                      if config_params['LINEAR_CHROMOSOME'] else chr_len/249250621)
+            factor = ((float(np.interp(chr_len, map_positions, map_cms))
+                       - float(np.interp(graphic_start, map_positions, map_cms)))/config_params['REFERENCE_CM']
+                      if config_params['LINEAR_CHROMOSOME'] else (chr_len-graphic_start)/249250621)
             width *= factor
         layout = make_layout(chr_len, selected, width, config_params['LINEAR_CHROMOSOME'],
-                             map_positions, map_cms, siblings)
+                             map_positions, map_cms, siblings, start=graphic_start)
     generated = []
     for pair_name, positions, states, hir, fir, coverage in tracks:
         path = f'{wdir}{pair_name} {chrom}.png'
@@ -1261,7 +1266,8 @@ if __name__ == "__main__":
             # Post-processing: Add Recombination Points and Formatting
             if not COUSINS:
                 if AUTO_REC_PNTS:
-                    add_rp_labels(ws, layout, res['rp_labels'], SIBLINGS)
+                    add_rp_labels(ws, layout, res['rp_labels'], SIBLINGS,
+                                  decisions=res.get('rp_decisions'))
                     line_cell = ws.cell(3, 1)
                     if isinstance(line_cell, Cell):
                         line_cell.value = last_col

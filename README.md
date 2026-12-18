@@ -139,6 +139,12 @@ The new logic is isolated in `vp_recombination.py`; see
          kit does not by itself create a grey gap. Intervals adjacent to an explicit
          missing call are grey; very short gaps may be below display resolution.
 
+  New sibling sheets start column H at the earliest covered interval across the
+  sibling comparisons, omitting the leading unobserved chromosome span. Scale
+  values retain their absolute Mb/cM coordinates, and RP columns use the same
+  origin. Internal and trailing gaps remain grey. Cousin append uses the saved
+  reference origin, including zero-origin layouts from older workbooks.
+
   Lower-band coverage is captured before classification and repair. Grey takes
   precedence over blue/orange shading without changing the upper SNP-state band,
   segment tables, RP positions or assignments. A reported segment can therefore

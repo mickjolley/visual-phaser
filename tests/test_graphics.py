@@ -74,6 +74,44 @@ def test_lower_coverage_masks_segments_without_changing_upper_band(tmp_path, cm)
             assert shaded.getpixel((int(x_position(bp, layout)), 27)) == color
 
 
+@pytest.mark.parametrize('cm', [False, True])
+def test_coverage_origin_starts_column_h_without_changing_absolute_coordinates(tmp_path, cm):
+    from vp_graphics import first_covered_position, set_columns, scale_image
+    positions = np.arange(100_000, 800_000, 100_000)
+    states = np.full(len(positions), 'limegreen', dtype=object)
+    observed = np.array([False, False, True, True, False, True, True])
+    coverage = (positions, observed)
+    start = first_covered_position([('A-B', positions, states, None, None, coverage)])
+    assert start == 300_000
+    layout = make_layout(1_000_000, [350_000], 1000, cm,
+                         [0, 500_000, 1_000_000], [0, 40, 100], ['A', 'B'], start=start)
+    path = tmp_path/'leading.png'
+    hir = pd.DataFrame({'Start Mb': [100_000], 'Finish Mb': [700_000]})
+    chromosome_image(positions, states, hir, pd.DataFrame(), layout, path,
+                     coverage=coverage)
+    with Image.open(path) as graphic:
+        assert graphic.size == (layout['pixels'][-1], 35)
+        assert graphic.getpixel((0, 10)) == (50, 205, 50)
+        assert graphic.getpixel((0, 27)) == (0, 0, 255)
+        for bp, row, color in [
+                               (350_000, 27, (0, 0, 255)),
+                               (450_000, 27, (128, 128, 128)),
+                               (650_000, 27, (0, 0, 255)),
+                               (750_000, 27, (128, 128, 128))]:
+            assert graphic.getpixel((int(x_position(bp, layout)), row)) == color
+    assert layout['rps'] == [350_000]
+    assert float(x_position(start, layout)) == 0
+    assert layout['boundaries'][0] == start
+    workbook = Workbook()
+    sheet = workbook.active
+    assert sheet is not None
+    set_columns(sheet, layout, True)
+    assert sheet['H2'].value == display_position(start, layout)
+    assert sheet['I2'].value == display_position(350_000, layout)
+    scale_image(layout, tmp_path/'scale.png')
+    workbook.close()
+
+
 def test_gui_saving_legacy_config_removes_only_the_obsolete_scale_assignment():
     source = ast.parse((ROOT/'VP_Config_GUI.py').read_text(encoding='utf-8-sig'))
     frame = next(n for n in source.body if isinstance(n, ast.ClassDef) and n.name == 'VPConfigBoaFrame')

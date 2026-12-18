@@ -154,8 +154,9 @@ def test_cluster_guard_requires_marginal_support_from_every_affected_sibling(
     selected, labels, decisions = rp.select_improved_rp_boundaries(evidence,
         249_250_621, 750, True, kits, 1, segment_tables=tables, fir_snp_min=75)
     if extra_support == 78:
-        assert selected == [156_671_013] and labels == {156_671_013: kits[2]}
-        assert sum(d['status'] == 'dismissed_suspect_cluster' for d in decisions) == 3
+        assert selected == [144_906_508, 156_671_013]
+        assert labels == {144_906_508: kits[1], 156_671_013: kits[2]}
+        assert sum(d['status'] == 'dismissed_suspect_cluster' for d in decisions) == 2
     else:
         assert len(selected) == 4
         assert all(d['status'] == 'retained' for d in decisions)
@@ -222,7 +223,65 @@ def test_intervening_third_pair_preserves_four_events_with_flexible_positions(of
     assert len(decisions[1]['evidence']) == 2  # Nearest FIR gets the HIR/NIR observation.
     assert decisions[0]['unresolved']  # Preserve conflicting observations as uncertainty.
     assert decisions[0]['blocked_fir_merges'][0]['intervening_positions'] == [200_916_660]
-    assert decisions[2]['assignment'] is None  # Do not invent a single-pair assignment.
+    assert decisions[2]['assignment'] == 'A'
+    assert decisions[2]['assignment_basis'] == 'segment_absence_relaxed_model'
+
+
+def test_fir_island_assigns_common_sibling_using_other_pairs_positive_hir_calls():
+    evidence = plots([1, 0, 1], [
+        (PAIRS[0], 25_398_545, 2), (PAIRS[0], 27_398_467, 1)])
+    selected, labels, decisions = run(evidence)
+    assert selected == [25_398_545, 27_398_467]
+    assert labels == {point: 'A' for point in selected}
+    assert all(d['provisional_assignment'] for d in decisions)
+    assert all(d['assignment_basis'] == 'segment_absence_relaxed_model' for d in decisions)
+
+
+def test_every_retained_boundary_has_one_label_with_explicit_legacy_fallback():
+    # B and C are both NIR to A; their FIR/HIR change alone does not identify one.
+    selected, labels, decisions = run(plots([0, 0, 2], [(PAIRS[2], 1_000_000, 1)]))
+    assert set(labels) == set(selected)
+    assert labels[1_000_000] == 'B'
+    assert decisions[0]['assignment'] == 'B'
+    assert decisions[0]['assignment_candidates'] == ['B', 'C']
+    assert decisions[0]['assignment_basis'] == 'legacy_vote_fallback'
+    assert decisions[0]['provisional_assignment']
+    assert decisions[0]['legacy_vote']['tied_siblings'] == ['B', 'C']
+    assert not run(plots([0, 0, 2], [(PAIRS[2], 1_000_000, 1)]), assign=False)[1]
+
+
+@pytest.mark.parametrize('kits', [KITS, ['A', 'B', 'C', 'D']])
+def test_fallback_matches_legacy_votes_without_changing_rp_positions(vp, kits):
+    pairs = list(combinations(kits, 2))
+    points = [100_000, 1_000_000, 1_100_000, 240_000_000]
+    evidence = []
+    for pair in pairs:
+        values = [2, 1, 2, 2] if pair == ('B', 'C') else [0, 0, 0, 0]
+        evidence.append(('-'.join(pair), pd.DataFrame({
+            'position': points, 'bar': [COLORS[value] for value in values]})))
+    positions, labels, decisions = rp.select_improved_rp_boundaries(evidence,
+        249_250_621, 750, True, kits, 1)
+    old_positions, old_labels = vp.select_rp_boundaries([1, 2], ['B-C', 'B-C'],
+        points, 249_250_621, 750, True, kits, ['fir', 'fir'])
+    assert positions == old_positions and labels == old_labels
+    assert all(d['assignment_basis'] == 'legacy_vote_fallback' for d in decisions)
+
+
+def test_provisional_and_ambiguous_workbook_labels_include_explanatory_comments():
+    from openpyxl import Workbook
+    from vp_graphics import make_layout, add_rp_labels
+    workbook = Workbook()
+    sheet = workbook.active
+    assert sheet is not None
+    selected, labels, decisions = run(plots([1, 0, 1], [
+        (PAIRS[0], 25_398_545, 2), (PAIRS[0], 27_398_467, 1)]))
+    layout = make_layout(249_250_621, selected, 1000, False, [], [], KITS)
+    add_rp_labels(sheet, layout, labels, KITS, decisions=decisions)
+    for bp in selected:
+        cell = sheet.cell(3, 7+layout['boundaries'].index(bp))
+        assert cell.value == 'A'
+        assert cell.comment and 'Provisional assignment' in cell.comment.text
+    workbook.close()
 
 
 @pytest.mark.parametrize('end', [25_500_000, 27_398_467])
@@ -406,7 +465,7 @@ def cluster_map(chrom, start, end, *args):
 
 @pytest.mark.parametrize('offset', [0, 10_000_000])
 @pytest.mark.parametrize('assign', [True, False])
-def test_marginal_triple_reversal_is_dismissed_and_following_other_sibling_rp_retained(monkeypatch, offset, assign):
+def test_marginal_reversals_keep_net_crossover_and_following_other_sibling_rp(monkeypatch, offset, assign):
     monkeypatch.setattr(rp, 'map_separation', cluster_map)
     evidence = reversal_cluster(offset)
     tables = marginal_island_tables(offset=offset)
@@ -414,10 +473,14 @@ def test_marginal_triple_reversal_is_dismissed_and_following_other_sibling_rp_re
     original_tables = [fir.copy(deep=True) for _, _, fir in tables]
     selected, labels, decisions = run(evidence, assign=assign,
         segment_tables=tables, fir_snp_min=75)
-    assert selected == [156_671_013+offset]
-    assert labels == ({156_671_013+offset: 'C'} if assign else {})
+    assert selected == [144_906_508+offset, 156_671_013+offset]
+    assert labels == ({144_906_508+offset: 'B', 156_671_013+offset: 'C'} if assign else {})
     dismissed = [d for d in decisions if d['status'] == 'dismissed_suspect_cluster']
-    assert len(dismissed) == 3
+    assert len(dismissed) == 2
+    assert decisions[0]['status'] == 'retained'
+    assert decisions[0]['cluster_quality_review']['retained_position_bp'] == 144_906_508+offset
+    assert decisions[0]['cluster_quality_review']['net_crossover_sibling'] == 'B'
+    assert decisions[0]['unresolved']  # A supported net switch does not resolve the endpoint.
     for d in dismissed:
         review = d['cluster_quality_review']
         assert review['fir_snp_min'] == 75 and review['marginal_support_limit'] == 83
@@ -438,7 +501,43 @@ def test_cluster_dismissal_is_not_specific_to_kit_names(monkeypatch):
               for pair, hir, fir in marginal_island_tables()]
     selected, labels, _ = rp.select_improved_rp_boundaries(evidence, 249_250_621, 750,
         True, ['First', 'Second', 'Third'], 1, segment_tables=tables, fir_snp_min=75)
-    assert selected == [156_671_013] and labels == {156_671_013: 'Third'}
+    assert selected == [144_906_508, 156_671_013]
+    assert labels == {144_906_508: 'Second', 156_671_013: 'Third'}
+
+
+@pytest.mark.parametrize('offset', [0, 10_000_000])
+@pytest.mark.parametrize('assign', [True, False])
+def test_net_crossover_uses_reported_fir_endpoint_and_updates_assignment(monkeypatch, offset, assign):
+    monkeypatch.setattr(rp, 'map_separation', cluster_map)
+    tables = marginal_island_tables(offset=offset)
+    for index, endpoint in enumerate((144_896_319, 144_900_000)):
+        tables[index] = (tables[index][0], tables[index][1], pd.concat([
+            tables[index][2], pd.DataFrame([{'Start Mb': 100_000,
+                'Finish Mb': endpoint+offset, 'No. SNPs': 2000}])], ignore_index=True))
+    selected, labels, decisions = run(reversal_cluster(offset), assign=assign,
+        segment_tables=tables, fir_snp_min=75)
+    anchor = 144_896_319+offset
+    assert selected == [anchor, 156_671_013+offset]
+    assert labels == ({anchor: 'B', 156_671_013+offset: 'C'} if assign else {})
+    retained = decisions[0]
+    assert retained['plot_position_bp'] == 144_906_508+offset
+    assert retained['placement'] == 'fir_segment_endpoint'
+    assert retained['endpoint_anchor']['pair'] == 'A-B'
+    assert retained['cluster_quality_review']['retained_position_bp'] == anchor
+    assert all(d['cluster_quality_review']['retained_position_bp'] == anchor
+               for d in decisions[:3])
+
+
+def test_fir_endpoint_anchor_rejects_ambiguous_or_out_of_bin_segments():
+    decision = {'position_bp': 1000, 'evidence': [{'pair': 'A-B', 'before': 'FIR',
+        'after': 'HIR', 'position_bp': 1000, 'previous_display_marker_bp': 900}]}
+    for endpoints in ([899], [1001], [950, 975]):
+        table = pd.DataFrame([{'Start Mb': 100, 'Finish Mb': end} for end in endpoints])
+        rp.anchor_to_fir_endpoint(decision, [('A-B', pd.DataFrame(), table)])
+        assert decision['position_bp'] == 1000 and 'endpoint_anchor' not in decision
+    rp.anchor_to_fir_endpoint(decision, [('A-B', pd.DataFrame(), pd.DataFrame([
+        {'Start Mb': 100, 'Finish Mb': 950}]))], preceding_rp=960)
+    assert decision['position_bp'] == 1000
 
 
 @pytest.mark.parametrize('support', [84, 750])

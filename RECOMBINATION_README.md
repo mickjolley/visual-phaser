@@ -211,7 +211,19 @@ reference layout and does not recompute RPs.
    uncertain evidence rather than accepted as a true inheritance state.
 6. Assign the common sibling when multiple transition directions support it, or
    when the complete single-crossover model identifies one sibling. Record
-   which basis supplied the assignment. Leave unsupported assignments blank.
+   which basis supplied the assignment. When a unique assignment is blocked
+   by a black band, try treating that band as uncertain: black means no reported
+   HIR/FIR segment, not proven IBD0. A unique result from this relaxed model is
+   provisional; positive HIR/FIR calls remain constraints. This affects RP
+   assignment only, not segment detection, grouping or band colours.
+   Every retained RP has a visible label when `AUTO_RP_ASSIGN` is enabled.
+   If no unique sibling can be established, use the legacy local-transition
+   vote to supply one provisional sibling name. Preserve upstream voting
+   windows and pair-order tie handling. Record the model candidates, vote
+   counts and ties in diagnostics; RP cell comments explain the uncertainty.
+   Apply this fallback after RP selection and quality review, so a provisional
+   vote cannot justify a merge or dismissal. Previously supported assignments
+   take precedence over fallback votes.
    A paired assignment with conflicting surrounding observations remains
    explicitly flagged as uncertain. For N siblings, check all N(N-1)/2 pairings
    against one shared maternal/paternal inheritance model. The checks use parity
@@ -222,8 +234,9 @@ reference layout and does not recompute RPs.
    rates, not endpoint error. It also supplies context for the multi-evidence
    cluster-quality guard below.
 8. Review rapid same-sibling FIR/HIR reversals as a sequence before displaying
-   the selected RPs. Dismiss only clusters satisfying every quality condition
-   below, retaining their evidence and uncertainty in diagnostics.
+   the selected RPs. Suppress the two brief reversals only when every quality
+   condition below holds, retaining the first candidate for the net crossover.
+   Record all evidence and endpoint uncertainty in diagnostics.
 
 `ARP_TOLERANCE` is an association allowance, not an automatic merge rule.
 Evidence may require multiple events inside that distance. Conversely, a
@@ -233,7 +246,8 @@ calibration; this implementation does not claim that 750 kb is optimal.
 
 ### Suspect reversal-cluster quality guard
 
-The improved rules dismiss a cluster only when all these conditions hold:
+The improved rules collapse a suspect cluster to one provisional RP only when
+all these conditions hold:
 
 - Three consecutive candidate events have the same sibling assignment and
   include all N-1 pairings involving that sibling.
@@ -243,6 +257,14 @@ The improved rules dismiss a cluster only when all these conditions hold:
 - All affected segment tables report an overlapping interior FIR island
   with support barely above the configured `FIR_SNP_MIN`: no more than the
   cutoff plus 10%, rounded upward. For a cutoff of 75, this permits 76–83 SNPs.
+- The complete surrounding pair states support one net crossover in that
+  sibling. Retain the first observed FIR-supported candidate and suppress the
+  two brief reversals; do not erase the net inheritance change.
+  When the FIR table supplies an unambiguous end within that transition's
+  preceding-marker/display-bin interval, use the reported endpoint for the RP
+  coordinate and column geometry. Prefer the earliest supported endpoint,
+  without crossing a preceding RP. Otherwise retain the binned coordinate.
+  Diagnostics preserve the original plot position and the source segment.
 
 These are provisional quality criteria, not universal biological limits or a
 general minimum crossover distance. The constants live in `vp_recombination.py`;
@@ -259,10 +281,11 @@ historical cousin phasing. General applicability to larger full-sibling sets
 does not establish biological accuracy on every dataset; these thresholds
 still need validation on independent families.
 
-Dismissal changes RP columns and assignments only. The segment bands and tables
-remain the original observations. If those band flanks still differ, the
-diagnostics retain that unresolved discrepancy; the rule does not fabricate
-a replacement crossover or claim that the true inheritance has been resolved.
+Suppression changes RP columns and assignments only. The segment bands and
+tables remain the original observations, including centromere space. The
+retained coordinate is an existing observed candidate, not an invented
+replacement or a claim that the exact crossover has been resolved. Sparse
+coverage near a centromere warrants particular caution about endpoint accuracy.
 
 ### Output and inspection
 
@@ -287,6 +310,12 @@ Synthetic regression cases cover the uncertain NIR/HIR midpoint, paired FIR
 edges, preservation of same-pair FIR boundaries, and a four-event region with
 intervening third-pair evidence. The four-event case checks event count and
 ordered transition regions rather than requiring immutable coordinates.
+Additional cases cover 4, 5, 6, 8 and 20 siblings, order-independent event
+assignment, close crossovers in different siblings, and extra-sibling support
+that prevents reversal suppression. Four-sibling inheritance consistency and
+single-crossover assignments are checked against an independent exhaustive
+inheritance model. The cluster cases retain one net crossover while leaving
+the input bands and tables unchanged.
 
 ## Practical interpretation
 
