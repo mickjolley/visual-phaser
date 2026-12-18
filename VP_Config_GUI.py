@@ -14,6 +14,7 @@ import json
 
 import wx
 from VP_Config_Resources import FIELD_DEFINITIONS
+from vp_process_control import stop_process_tree
 
 
 TOOLTIPS = {
@@ -876,10 +877,12 @@ class VPConfigBoaFrame(wx.Frame):
               id=wxID_VPCONFIGBOAFRAMERUNBUTTON)
 
         self.closeButton = wx.Button(id=wxID_VPCONFIGBOAFRAMECLOSEBUTTON,
-              label='Close', name='closeButton', parent=self, pos=wx.Point(637,
+              label='Stop', name='closeButton', parent=self, pos=wx.Point(637,
               571), size=wx.Size(110, 23), style=0)
         self.closeButton.SetBackgroundColour(wx.Colour(255, 0, 0))
-        self.closeButton.Bind(wx.EVT_BUTTON, self.OnCloseButton,
+        self.closeButton.SetToolTip('Stop the running analysis and its worker processes.')
+        self.closeButton.Enable(False)
+        self.closeButton.Bind(wx.EVT_BUTTON, self.OnStopButton,
               id=wxID_VPCONFIGBOAFRAMECLOSEBUTTON)
 
         self._init_coll_configBook_Pages(self.configBook)
@@ -899,6 +902,8 @@ class VPConfigBoaFrame(wx.Frame):
         self.controls = self._build_controls_map()
         self._loading_controls = False
         self._is_dirty = False
+        self._run_process = None
+        self._stopping_process = None
         self._apply_tooltips()
         self._bind_dirty_events()
         self.Centre(wx.BOTH)
@@ -1229,11 +1234,72 @@ class VPConfigBoaFrame(wx.Frame):
     def OnClearProgramOutputButton(self, event):
         self.programOutputText.SetValue('')
 
-    def OnCloseButton(self, event):
-        self.Close(True)
+    def OnStopButton(self, event):
+        process = self._run_process
+        if process is None or self._stopping_process is not None:
+            return
+        self._stopping_process = process
+        self.closeButton.Enable(False)
+        self._set_status('Stopping run and worker processes...')
+        threading.Thread(target=self._stop_running_process, args=(process,), daemon=True).start()
+
+    def _stop_running_process(self, process):
+        error = None
+        try:
+            stop_process_tree(process)
+        except Exception as exc:
+            error = str(exc)
+        wx.CallAfter(self._finish_stop, process, error)
+
+    def _finish_stop(self, process, error):
+        if self._run_process is not process:
+            return
+        self._stopping_process = None
+        if error:
+            self.closeButton.Enable(True)
+            self._set_status('Could not stop run: ' + error)
+            self.programOutputText.AppendText('\n[Stop error] ' + error + '\n')
+            return
+        self._run_process = None
+        self.runButton.Enable(True)
+        self.closeButton.Enable(False)
+        self._set_status('Run stopped')
+        self.programOutputText.AppendText('\n[VP_STOPPED] Run and worker processes stopped.\n')
+
+    def _finish_run(self, process, script_name, return_code, input_errors,
+                    config_errors, aborted, stream_error=None):
+        if self._run_process is not process or self._stopping_process is process:
+            return
+        if process.poll() is None:
+            self._set_status('Output monitoring failed; use Stop to stop the run')
+            return
+        self._run_process = None
+        self.runButton.Enable(True)
+        self.closeButton.Enable(False)
+        self._set_status('Finished %s (exit code %s)' % (script_name, return_code))
+        if stream_error:
+            self.programOutputText.AppendText('\n[Output stream error] %s\n' % stream_error)
+        if aborted:
+            self._set_status('Run aborted; existing workbook kept')
+        elif config_errors:
+            wx.MessageBox('\n\n'.join(config_errors),
+                          'Configuration Error', wx.OK | wx.ICON_ERROR)
+            self._set_status('Run stopped: configuration needs attention')
+        elif input_errors:
+            cleaned = [line.replace('[VP_INPUT_ERROR]', '').strip() for line in input_errors]
+            message = (
+                  'Visual Phaser could not load usable data for one or more SIBLINGS.\n\n'
+                  + '\n'.join(cleaned)
+                  + '\n\nNote: names are case-sensitive and must match DNA filenames exactly.'
+            )
+            wx.MessageBox(message, 'Input Data Error', wx.OK | wx.ICON_ERROR)
+        elif return_code != 0:
+            wx.MessageBox('Visual Phaser exited with code %s.\nCheck Program Output for details.' % return_code,
+                          'Run Error', wx.OK | wx.ICON_ERROR)
 
     def _confirm_workbook_overwrite(self, process, path):
-        if process.poll() is not None or process.stdin is None:
+        if (getattr(self, '_stopping_process', None) is process
+                or process.poll() is not None or process.stdin is None):
             return
         message = (
             'A sibling reference already exists:\n\n%s\n\n'
@@ -1256,10 +1322,9 @@ class VPConfigBoaFrame(wx.Frame):
             self._set_status('Run stopped before overwrite confirmation was received')
 
     def _stream_process_output(self, process, script_name):
+        input_errors, config_errors, aborted = [], [], False
+        stream_error = None
         try:
-            input_errors = []
-            config_errors = []
-            aborted = False
             for line in iter(process.stdout.readline, ''):
                 if line.startswith('[VP_OVERWRITE_REQUEST] '):
                     path = json.loads(line[len('[VP_OVERWRITE_REQUEST] '):])
@@ -1277,40 +1342,15 @@ class VPConfigBoaFrame(wx.Frame):
             return_code = process.wait()
             if getattr(process, 'stdin', None) is not None:
                 process.stdin.close()
-            wx.CallAfter(
-                self._set_status,
-                'Finished %s (exit code %s)' % (script_name, return_code)
-            )
-
-            if aborted:
-                wx.CallAfter(self._set_status, 'Run aborted; existing workbook kept')
-            elif config_errors:
-                wx.CallAfter(wx.MessageBox, '\n\n'.join(config_errors),
-                             'Configuration Error', wx.OK | wx.ICON_ERROR)
-                wx.CallAfter(self._set_status, 'Run stopped: configuration needs attention')
-            elif input_errors:
-                cleaned = [line.replace('[VP_INPUT_ERROR]', '').strip() for line in input_errors]
-                message = (
-                      'Visual Phaser could not load usable data for one or more SIBLINGS.\n\n'
-                      + '\n'.join(cleaned)
-                      + '\n\nNote: names are case-sensitive and must match DNA filenames exactly.'
-                )
-                wx.CallAfter(wx.MessageBox, message, 'Input Data Error', wx.OK | wx.ICON_ERROR)
-            elif return_code != 0:
-                wx.CallAfter(
-                      wx.MessageBox,
-                      'Visual Phaser exited with code %s.\nCheck Program Output for details.' % return_code,
-                      'Run Error',
-                      wx.OK | wx.ICON_ERROR,
-                )
         except Exception as error:
-            wx.CallAfter(
-                self.programOutputText.AppendText,
-                '\n[Output stream error] %s\n' % error,
-            )
-            wx.CallAfter(self._set_status, 'Run failed: %s' % error)
+            stream_error = str(error)
+            return_code = process.poll()
+        wx.CallAfter(self._finish_run, process, script_name, return_code,
+                     input_errors, config_errors, aborted, stream_error)
 
     def OnRunButton(self, event):
+        if self._run_process is not None:
+            return
         if self._is_dirty:
             wx.MessageBox(
                   'Configuration has unsaved changes. Click "Save Configuration" before running.',
@@ -1373,6 +1413,8 @@ class VPConfigBoaFrame(wx.Frame):
             }
             if platform.system().lower() == 'windows':
                 popen_kwargs['creationflags'] = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+            else:
+                popen_kwargs['start_new_session'] = True
             env = os.environ.copy()
             env['VP_GUI_RUN'] = '1'
             if runtime_config_path and os.path.exists(runtime_config_path):
@@ -1381,6 +1423,8 @@ class VPConfigBoaFrame(wx.Frame):
             self._run_process = subprocess.Popen(
                   launch_cmd,
                   **popen_kwargs)
+            self.runButton.Enable(False)
+            self.closeButton.Enable(True)
             output_thread = threading.Thread(target=self._stream_process_output,
                   args=(self._run_process, os.path.basename(target_script)),
                   daemon=True)
@@ -1390,6 +1434,11 @@ class VPConfigBoaFrame(wx.Frame):
             wx.MessageBox('Error launching script: %s' % error,
                   'Run Error', wx.OK | wx.ICON_ERROR)
             self._set_status('Run failed: %s' % error)
+            if self._run_process is not None:
+                self.OnStopButton(None)
+            else:
+                self.runButton.Enable(True)
+                self.closeButton.Enable(False)
 
 
 class VPConfigBoaApp(wx.App):

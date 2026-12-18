@@ -54,6 +54,8 @@ USING THE GUI
 6. Run
    - Click "Save Configuration" button if modifications have been made
    - Click the "Run" button to run the main program
+   - Click the red "Stop" button to cancel the analysis and its workers.
+     The editor stays open. Use File > Exit to close the editor.
 
 FIELDS ORGANIZED BY CATEGORY
 -----------------------------

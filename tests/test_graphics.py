@@ -296,19 +296,24 @@ def test_cousin_scale_mismatch_exits_cleanly_before_loading_dna(tmp_path, saved_
 def test_gui_shows_configuration_error_instead_of_generic_run_error():
     source = ast.parse((ROOT/'VP_Config_GUI.py').read_text(encoding='utf-8-sig'))
     frame = next(n for n in source.body if isinstance(n, ast.ClassDef) and n.name == 'VPConfigBoaFrame')
-    method = next(n for n in frame.body if isinstance(n, ast.FunctionDef) and n.name == '_stream_process_output')
+    methods: list[ast.stmt] = [n for n in frame.body if isinstance(n, ast.FunctionDef)
+               and n.name in ('_stream_process_output', '_finish_run')]
     messages, output, statuses = [], [], []
     wx_stub = SimpleNamespace(OK=1, ICON_ERROR=2,
                               CallAfter=lambda function, *args: function(*args),
                               MessageBox=lambda *args: messages.append(args))
     namespace: dict[str, Any] = {'wx': wx_stub}
-    exec(compile(ast.Module(body=[method], type_ignores=[]), 'GUI output handler', 'exec'), namespace)
+    exec(compile(ast.Module(body=methods, type_ignores=[]), 'GUI output handler', 'exec'), namespace)
     editor = SimpleNamespace(programOutputText=SimpleNamespace(AppendText=output.append),
-                             _set_status=statuses.append)
+                             _set_status=statuses.append, _stopping_process=None,
+                             runButton=SimpleNamespace(Enable=lambda enabled: None),
+                             closeButton=SimpleNamespace(Enable=lambda enabled: None))
     process = SimpleNamespace(stdout=StringIO(
         '[VP_CONFIG_ERROR] Reference uses cM; selected scale is base-pair.\n'
         '[VP_CONFIG_ERROR] Set LINEAR_CHROMOSOME = True, save it, and run again.\n'),
-        wait=lambda: 2)
+        wait=lambda: 2, poll=lambda: 2)
+    editor._run_process = process
+    editor._finish_run = lambda *args: namespace['_finish_run'](editor, *args)
     namespace['_stream_process_output'](editor, process, 'Visual_Phaser.py')
     assert len(messages) == 1
     assert messages[0][1] == 'Configuration Error'
@@ -396,18 +401,22 @@ def test_gui_overwrite_dialog_defaults_to_abort_and_sends_only_explicit_yes(choi
 def test_gui_routes_overwrite_request_without_displaying_internal_protocol():
     source = ast.parse((ROOT/'VP_Config_GUI.py').read_text(encoding='utf-8-sig'))
     frame = next(n for n in source.body if isinstance(n, ast.ClassDef) and n.name == 'VPConfigBoaFrame')
-    method = next(n for n in frame.body if isinstance(n, ast.FunctionDef) and n.name == '_stream_process_output')
+    methods: list[ast.stmt] = [n for n in frame.body if isinstance(n, ast.FunctionDef)
+               and n.name in ('_stream_process_output', '_finish_run')]
     requested, output, statuses, errors = [], [], [], []
     wx_stub = SimpleNamespace(OK=1, ICON_ERROR=2, CallAfter=lambda function, *args: function(*args),
                               MessageBox=lambda *args: errors.append(args))
     namespace: dict[str, Any] = {'wx': wx_stub, 'json': json}
-    exec(compile(ast.Module(body=[method], type_ignores=[]), 'overwrite routing', 'exec'), namespace)
+    exec(compile(ast.Module(body=methods, type_ignores=[]), 'overwrite routing', 'exec'), namespace)
     process = SimpleNamespace(stdout=StringIO('[VP_OVERWRITE_REQUEST] '+json.dumps('reference.xlsx')+'\n'
                                                '[VP_RUN_ABORTED] Run aborted.\n'),
-                              wait=lambda: 0, stdin=StringIO())
+                              wait=lambda: 0, poll=lambda: 0, stdin=StringIO())
     editor = SimpleNamespace(programOutputText=SimpleNamespace(AppendText=output.append),
-                             _set_status=statuses.append,
+                             _set_status=statuses.append, _run_process=process, _stopping_process=None,
+                             runButton=SimpleNamespace(Enable=lambda enabled: None),
+                             closeButton=SimpleNamespace(Enable=lambda enabled: None),
                              _confirm_workbook_overwrite=lambda process, path: requested.append(path))
+    editor._finish_run = lambda *args: namespace['_finish_run'](editor, *args)
     namespace['_stream_process_output'](editor, process, 'Visual_Phaser.py')
     assert requested == ['reference.xlsx']
     assert not any('[VP_OVERWRITE_REQUEST]' in text for text in output)

@@ -89,6 +89,9 @@ python VP_Config_GUI.py path/to/VP_configV1.py
 6. **Run**:
    - Click "Save Configuration" button if modifications have been made
    - Click the "Run" button to run the main program
+   - The red "Stop" button cancels the active analysis and its worker processes
+     while keeping the editor open. It is disabled when idle; Run becomes
+     available again after cancellation finishes. Use File > Exit to close.
    - The app switches to the Paths tab and streams STDIO into Program output
    - Use the Program output "Clear" button to clear the output box
 
