@@ -231,12 +231,6 @@ FIELD_DEFINITIONS = {
     },
 
     # Float Fields
-    'SCALE_FACTOR': {
-        'type': 'float',
-        'label': 'Scale Factor',
-        'tooltip': 'The column width per pixel factor. Default value = 0.1351.',
-        'default': 0.1355,
-    },
 }
 
 # Section groupings for UI organization
@@ -276,7 +270,6 @@ FIELD_SECTIONS = {
         'HIR_SNP_MIN',
         'FIR_SNP_MIN',
         'MM_DIST',
-        'SCALE_FACTOR',
     ],
     'Other Settings': [
         'FREEZE_COLUMN',
