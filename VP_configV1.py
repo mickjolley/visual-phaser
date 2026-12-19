@@ -62,13 +62,6 @@ recombination points is desired.
 REPAIR_FILES: Converts isolated NIR and HIR SNPs to FIR. Converts isolated
 NIR SNPs to HIR. Default = True.
 
-SCALE_FACTOR: The column width per pixel factor. Default value = 0.1351.This may
-require adjustment to correctly position the recombination points. If the RPs
-are to the right of where they should be, decrease SCALE_FACTOR (try 0.13 to
-start), and vice versa (try 0.14 to start). Repeat until the RPs line up
-correctly. It is suggested that this procedure is performed using two siblings
-and chromosome 1 only. This only has to be performed once.
-
 HIR_CUTOFF: Default value = 7 cM
 
 FIR_CUTOFF: Default value = 1 cM.
@@ -101,31 +94,31 @@ NO_CALL: Character assigned to a no-call IN PHASED FILES.
 """""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
 
 # Path to DNA files.
-FILES_PATH = r'*********'
+FILES_PATH = 'c:/schumacher'
 
 # Path to .xlsx file.
-WORKING_DIRECTORY = r'*********'
+WORKING_DIRECTORY = 'c:/vpphaser'
 
 # Path to min_map.txt file.
-MAP_PATH = r'********'
+MAP_PATH = 'c:/minmap'
 
 # SIBLINGS to be compared. Make sure that no two files share the same name.
-SIBLINGS = ['****','****','****']
+SIBLINGS = ['Diane', 'Tom', 'Ray']
 
 # Phased files to be compared to each other.
-PHASED_FILES = ['****','****','****']
+PHASED_FILES = []
 
 # Evil Twin files to be compared to SIBLINGS.
-EVIL_TWINS = ['****','****','****']
+EVIL_TWINS = []
 
 # COUSINS to be compared with SIBLINGS in a pre-existing file.
-COUSINS = ['****','****','****']
+COUSINS = []
 
 # Chromosome selected. Leave empty to select all the chromosomes.
 CHROMOSOMES = []
 
 # Excel file name. Leave ".xlsx" out.
-EXCEL_FILE_NAME = ''
+EXCEL_FILE_NAME = 'tst15'
 
 # Suppress no-matches. Set to True if display of no-matches is desired.
 SHOW_NO_MATCHES = True
@@ -151,7 +144,7 @@ AUTO_REC_PNTS = True
 # When AUTO_REC_PNTS is activated, Columns with pixel numbers less than this
 # value will be deleted. Set to minimum desired column width (pixels).
 # Default = 5.
-ARP_TOLERANCE = 5
+ARP_TOLERANCE = 6
 
 # Set AUTO_RP_ASSIGN to True if automatic assignment of recombination points is
 # desired.
@@ -160,10 +153,6 @@ AUTO_RP_ASSIGN = True
 # Repair files. Converts isolated NIR and HIR SNPs to FIR. Converts isolated
 # NIR SNPs to HIR.
 REPAIR_FILES = True
-
-# The column width per pixel factor. This may need adjustment depending on
-#  the display resolution.
-SCALE_FACTOR = 0.1355
 
 # HIR Minimum segment length (cM). The default is 7.
 HIR_CUTOFF = 7
@@ -191,7 +180,7 @@ FREEZE_COLUMN = 'A'
 LINUX_FONT_STRING = '*/fonts/truetype/family/DejaVuSerif-Bold.ttf'
 
 # Save segment files.
-SAVE_SEG_FILES = True
+SAVE_SEG_FILES = False
 
 """""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
 You shouldn't have to change the parameters below.

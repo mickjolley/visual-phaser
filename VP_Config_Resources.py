@@ -43,19 +43,19 @@ FIELD_DEFINITIONS = {
     'PHASED_FILES': {
         'type': 'list_files',
         'label': 'Phased Files (comma-separated names)',
-        'tooltip': 'Comma-separated names of the individuals in phased files to compare with each other. Enter phased files when creating a new .xlsx file. If there are no phased files to upload, leave empty.',
+        'tooltip': 'Comma-separated names of the individuals in phased files to compare with each other.',
         'required': False,
     },
     'EVIL_TWINS': {
         'type': 'list_files',
         'label': 'Evil Twins (comma-separated names)',
-        'tooltip': 'Comma-separated names of the individuals in evil-twin files to compare against all SIBLINGS. May be added when creating a new .xlsx file or after. Leave empty if there are noe evil-twin files to upload.',
+        'tooltip': 'Comma-separated names of the individuals in evil-twin files to compare against all SIBLINGS.',
         'required': False,
     },
     'COUSINS': {
         'type': 'list_text',
         'label': 'Cousins (comma-separated names)',
-        'tooltip': 'Comma-separated names of the individuals to compare with all SIBLINGS in a pre-existing file. Leave empty when creating a new .xlsx file.',
+        'tooltip': 'Comma-separated names of the individuals to compare with all SIBLINGS in a pre-existing file.',
         'required': False,
     },
     'CHROMOSOMES': {
@@ -231,12 +231,6 @@ FIELD_DEFINITIONS = {
     },
 
     # Float Fields
-    'SCALE_FACTOR': {
-        'type': 'float',
-        'label': 'Scale Factor',
-        'tooltip': 'The column width per pixel factor. Default value = 0.1351.',
-        'default': 0.1355,
-    },
 }
 
 # Section groupings for UI organization
@@ -276,7 +270,6 @@ FIELD_SECTIONS = {
         'HIR_SNP_MIN',
         'FIR_SNP_MIN',
         'MM_DIST',
-        'SCALE_FACTOR',
     ],
     'Other Settings': [
         'FREEZE_COLUMN',
