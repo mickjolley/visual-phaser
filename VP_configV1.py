@@ -94,31 +94,31 @@ NO_CALL: Character assigned to a no-call IN PHASED FILES.
 """""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
 
 # Path to DNA files.
-FILES_PATH = 'c:/schumacher'
+FILES_PATH = '************'
 
 # Path to .xlsx file.
-WORKING_DIRECTORY = 'c:/vpphaser'
+WORKING_DIRECTORY = '************'
 
 # Path to min_map.txt file.
-MAP_PATH = 'c:/minmap'
+MAP_PATH = '**********'
 
 # SIBLINGS to be compared. Make sure that no two files share the same name.
-SIBLINGS = ['Diane', 'Tom', 'Ray']
+SIBLINGS = ['****', '****', '****']
 
 # Phased files to be compared to each other.
-PHASED_FILES = []
+PHASED_FILES = ['****', '****', '****']
 
 # Evil Twin files to be compared to SIBLINGS.
-EVIL_TWINS = []
+EVIL_TWINS = ['****', '****', '****']
 
 # COUSINS to be compared with SIBLINGS in a pre-existing file.
-COUSINS = []
+COUSINS = ['****', '****', '****']
 
 # Chromosome selected. Leave empty to select all the chromosomes.
 CHROMOSOMES = []
 
 # Excel file name. Leave ".xlsx" out.
-EXCEL_FILE_NAME = 'tst14'
+EXCEL_FILE_NAME = '********'
 
 # Suppress no-matches. Set to True if display of no-matches is desired.
 SHOW_NO_MATCHES = True
@@ -144,7 +144,7 @@ AUTO_REC_PNTS = True
 # When AUTO_REC_PNTS is activated, Columns with pixel numbers less than this
 # value will be deleted. Set to minimum desired column width (pixels).
 # Default = 5.
-ARP_TOLERANCE = 6
+ARP_TOLERANCE = 5
 
 # Set AUTO_RP_ASSIGN to True if automatic assignment of recombination points is
 # desired.
@@ -180,7 +180,7 @@ FREEZE_COLUMN = 'A'
 LINUX_FONT_STRING = '*/fonts/truetype/family/DejaVuSerif-Bold.ttf'
 
 # Save segment files.
-SAVE_SEG_FILES = False
+SAVE_SEG_FILES = True
 
 """""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
 You shouldn't have to change the parameters below.
