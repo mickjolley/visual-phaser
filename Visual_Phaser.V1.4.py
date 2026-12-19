@@ -1406,7 +1406,7 @@ if __name__ == "__main__":
             # Select or create the worksheet for this chromosome
             if COUSINS:
                 ws = wb[f"Chr{chrom}"]
-                ws_images = cast(list[Any], getattr(ws, "_images", []))
+                ws_images = getattr(ws, "_images", [])
                 im_width, last_col = (ws_images[1].width if len(ws_images) > 1 else 100), ws.max_column - 1
             else:
                 ws = wb.create_sheet(f"Chr{chrom}")
