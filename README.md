@@ -25,8 +25,8 @@
    - Chromosomes:
            V1.3.2 skips siblings and cousins when their DNA files is missing a chromosome.
    - SCALE_FACTOR:
-   -       V1.4 automatically calculates the SCALE_FACTOR depending on whether Libre Office Calc
-   -       or Excel is the workbook.  
+           V1.4 automatically calculates the SCALE_FACTOR depending on whether Libre Office Calc
+           or Excel is the workbook.  
 
   Project Structure
    - Visual_Phaser.V1.4.py: The main execution engine.
