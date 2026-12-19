@@ -118,7 +118,7 @@ COUSINS = []
 CHROMOSOMES = []
 
 # Excel file name. Leave ".xlsx" out.
-EXCEL_FILE_NAME = 'tst15'
+EXCEL_FILE_NAME = 'tst14'
 
 # Suppress no-matches. Set to True if display of no-matches is desired.
 SHOW_NO_MATCHES = True
@@ -135,7 +135,7 @@ MERGE_FILES = True
 # Resolution. Default = 1. Keep under 10. Set to 100 if full resolution is
 # desired. If LINEAR_CHROMOSOME is set to True, RESOLUTION will be automatically
 # set to 1, unless it is set to 10 (10x resolution).
-RESOLUTION = 1
+RESOLUTION = 5
 
 # Set AUTO_REC_PNTS to True if calculation of RPs is desired. ARP is not
 # activated in LINEAR_CHROMOSOME mode or when COUSINS is not empty.
