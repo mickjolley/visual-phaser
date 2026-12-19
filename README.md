@@ -2,13 +2,14 @@
 
 1. Introduction
 
-  Visual_Phaser.V*.py is a specialized bioinformatics application designed for
+  Visual_Phaser.V1.4.py is a specialized bioinformatics application designed for
   genetic genealogy. It analyzes raw autosomal DNA files to identify and visualize
   shared segments (Half-Identical Regions (HIRs), Fully-Identical Regions
   (FIRs) and Non-Identical regions (NIRs)) between siblings, cousins, and other relatives.
 
-  The software produces a comprehensive Excel (.xlsx) workbook featuring color-coded
-  chromosomal maps and detailed segment data tables.
+  The default workbook is Libre Office Calc, defaulting to Excel if Libre Office Calc is not installed. 
+  If other workbooks are desired, recombination points may have to be manually adjusted. The .xlsx workbook 
+  features color-coded chromosomal maps and detailed segment data tables.
 
   ---
 
@@ -77,9 +78,6 @@
   Display & Scaling
    - RESOLUTION: Scaling factor for the visual plot. 1 is default. It is recommended that RESOLUTION should
      be kept below 10.
-   - SCALE_FACTOR: This depends on the display reso;ution. Adjusts the column width
-     in Excel to ensure visual blocks align with data. Manual adjust to line up
-     recombination points correctly. This only has to be done once.
    - CHROM_TRUE_SIZE: If True, visual blocks are proportional to the physical length
      of the chromosome.
    - LINEAR_CHROMOSOME: If True, a linear chromosome is displayed. Regions where
