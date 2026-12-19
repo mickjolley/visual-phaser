@@ -2,7 +2,7 @@
 
 1. Introduction
 
-  Visual_Phaser.V1.3.2.exe is a specialized bioinformatics application designed for
+  Visual_Phaser.V1.4.exe is a specialized bioinformatics application designed for
   genetic genealogy. It analyzes raw autosomal DNA files to identify and visualize
   shared segments (Half-Identical Regions (HIRs), Fully-Identical Regions
   (FIRs) and Non-Identical regions (NIRs)) between siblings, cousins, and other relatives.
@@ -20,11 +20,9 @@
   Prerequisites
    - DNA Files:
            Build 37 files only.
-           V1.3.1 checks DNA file build and warns when SNPs are outside the Genetic Map. 
-           V1.3.2 skips siblings and cousins when DNA file is missing a chromosome.
      
   Project Structure
-   - Visual_Phaser.V1.3.2.exe: The main execution engine.
+   - Visual_Phaser.V1.4.exe: The main execution engine.
    - VP_configV1.py: The configuration and parameter file.
    - min_map.txt: (Required) A genetic map file mapping physical positions (Mb) to
      genetic distances (cM).
@@ -76,9 +74,6 @@
   Display & Scaling
    - RESOLUTION: Scaling factor for the visual plot. 1 is default. It is recommended that RESOLUTION should
      be kept below 10.
-   - SCALE_FACTOR: This depends on the display reso;ution. Adjusts the column width
-     in Excel to ensure visual blocks align with data. Manual adjust to line up
-     recombination points correctly. This only has to be done once.
    - CHROM_TRUE_SIZE: If True, visual blocks are proportional to the physical length
      of the chromosome.
    - LINEAR_CHROMOSOME: If True, a linear chromosome is displayed. Regions where
@@ -93,7 +88,10 @@
    2. Genetic Analysis: Chromosomes are distributed across CPU cores
       (multiprocessing). The system identifies matches and calculates cM lengths.
    3. Image Generation: PNG images are created for each match pair.
-   4. Excel Merging: Data and images are compiled into a final workbook.
+   4. Excel Merging: Data and images are compiled into a final workbook. V1.4 first
+      looks for the installation of Libre Office Calc. If this is not found, it defaults
+      to Excel parameters. If the workbook is something other than Libre Office Calc
+      or Excel, you may have to manually adjust the recombination points. 
 
   ---
 
@@ -126,7 +124,7 @@
 
   Data Export
   
-  When SAVE_SEG_FILES is set to True, V1.3.2 writes three files alongside the .xlsx file:
+  When SAVE_SEG_FILES is set to True, V1.4 writes three files alongside the .xlsx file:
 
   name_segments.csv (every segment, long format (Pair/Type/Chr/Start/End/SNPs/cM)),
   name_dnapainter.csv (DNA Painter import layout (Chr/Start/End/cM/SNPs/Match)) and
