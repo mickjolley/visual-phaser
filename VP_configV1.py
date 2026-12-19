@@ -62,13 +62,6 @@ recombination points is desired.
 REPAIR_FILES: Converts isolated NIR and HIR SNPs to FIR. Converts isolated
 NIR SNPs to HIR. Default = True.
 
-SCALE_FACTOR: The column width per pixel factor. Default value = 0.1351.This may
-require adjustment to correctly position the recombination points. If the RPs
-are to the right of where they should be, decrease SCALE_FACTOR (try 0.13 to
-start), and vice versa (try 0.14 to start). Repeat until the RPs line up
-correctly. It is suggested that this procedure is performed using two siblings
-and chromosome 1 only. This only has to be performed once.
-
 HIR_CUTOFF: Default value = 7 cM
 
 FIR_CUTOFF: Default value = 1 cM.
@@ -160,10 +153,6 @@ AUTO_RP_ASSIGN = True
 # Repair files. Converts isolated NIR and HIR SNPs to FIR. Converts isolated
 # NIR SNPs to HIR.
 REPAIR_FILES = True
-
-# The column width per pixel factor. This may need adjustment depending on
-#  the display resolution.
-SCALE_FACTOR = 0.1355
 
 # HIR Minimum segment length (cM). The default is 7.
 HIR_CUTOFF = 7
