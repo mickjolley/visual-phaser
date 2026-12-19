@@ -24,9 +24,12 @@
            V1.3.1 checks DNA file build and warns when SNPs are outside the Genetic Map.
    - Chromosomes:
            V1.3.2 skips siblings and cousins when their DNA files is missing a chromosome.
+   - SCALE_FACTOR:
+   -       V1.4 automatically calculates the SCALE_FACTOR depending on whether Libre Office Calc
+   -       or Excel is the workbook.  
 
   Project Structure
-   - Visual_Phaser.V1.3.2.py: The main execution engine.
+   - Visual_Phaser.V1.4.py: The main execution engine.
    - VP_configV1.py: The configuration and parameter file.
    - min_map.txt: (Required) A genetic map file mapping physical positions (Mb) to
      genetic distances (cM).
