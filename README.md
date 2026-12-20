@@ -1,5 +1,9 @@
 # visual-phaser
 
+See the [comprehensive improved-mode guide](IMPROVED_MODE_README.md) for the
+inheritance model, analysis order, modules, configuration rationale, literature
+and validation results.
+
 V1.3.3 is an **experimental revision**, with preserved crimson SNP evidence and
 an improved RP evidence path independent of image bins. It has not yet passed
 the curated-workbook acceptance comparison. See [revision notes](REVISION_1_3_3.md).

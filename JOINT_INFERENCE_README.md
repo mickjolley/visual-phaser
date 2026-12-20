@@ -1,5 +1,8 @@
 # Experimental chromosome-wide inference
 
+The [comprehensive improved-mode README](IMPROVED_MODE_README.md) documents the
+current GUI pipeline, legacy differences, parameter rationale, literature and tests.
+
 `vp_joint_inference.py` implements a chromosome-wide inheritance-vector search.
 It is selected in the GUI/config workflow by `RP_SET_RULES = 'improved'`. The
 method remains experimental, with unresolved curated-reference disagreements.
