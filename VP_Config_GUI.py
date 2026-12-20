@@ -50,7 +50,7 @@ TOOLTIPS = {
     'MM_DIST': 'Mismatch distance in Kbs.',
     'NO_CALL': 'Character assigned to no-calls in phased files.',
     'UNKNOWN_SNPS': 'legacy preserves upstream results; improved ignores no-calls in repair and segment support. Segment and RP results may change.',
-    'RP_SET_RULES': 'legacy preserves current RP selection; improved uses directed transitions for three or more full siblings on autosomes. All sibling comparisons are checked. ARP_TOLERANCE associates evidence, not automatic merges. X uses legacy rules.',
+    'RP_SET_RULES': 'legacy preserves the original RP selector; improved uses chromosome-wide sibling inheritance inference, uncertain NIR/HIR midpoints and FIR repair/density checks. Final lower bands follow the inferred path. Three or more full siblings; search is exact through six and approximate for larger sets. X and cousin appends retain their existing paths. The method remains experimental.',
 }
 
 

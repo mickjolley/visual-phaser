@@ -96,10 +96,11 @@ def select(candidates, length, tolerance, siblings, assign, distance, limit=None
     return [(bp, labels.get(bp, 'unassigned')) for bp in sorted(anchors)], fallback_pairs
 
 
-def load_engine(config):
+def load_engine(config, engine_path=None):
     sys.path.insert(0, str(ROOT))
     os.environ['VP_CONFIG_PATH'] = str(config.resolve())
-    spec = importlib.util.spec_from_file_location('rp_comparison_engine', ROOT / 'Visual_Phaser.V1.3.2.py')
+    spec = importlib.util.spec_from_file_location('rp_comparison_engine',
+        engine_path or ROOT / 'Visual_Phaser.V1.3.2.py')
     if spec is None or spec.loader is None:
         raise RuntimeError('Cannot load engine')
     engine = importlib.util.module_from_spec(spec)

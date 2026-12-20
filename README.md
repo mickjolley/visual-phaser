@@ -1,8 +1,20 @@
 # visual-phaser
 
+V1.3.3 is an **experimental revision**, with preserved crimson SNP evidence and
+an improved RP evidence path independent of image bins. It has not yet passed
+the curated-workbook acceptance comparison. See [revision notes](REVISION_1_3_3.md).
+`Visual_Phaser.V1.3.2.py` remains available for comparison; the GUI selects the
+newest engine filename. Missing `RP_SET_RULES` still selects the legacy method.
+
+[Chromosome-wide inference](JOINT_INFERENCE_README.md) is now selected by
+`RP_SET_RULES = 'improved'` in the GUI/config workflow. It includes uncertain
+NIR/HIR midpoint placement, FIR provenance/density checks and consistent inferred
+lower bands. Reference acceptance remains incomplete; the method is experimental.
+
 RP selection has an optional `RP_SET_RULES = 'improved'` mode for three or more full
 siblings on autosomes. The default, `'legacy'`, preserves the existing selector.
-The new logic is isolated in `vp_recombination.py`; see
+The shared workflow is in `vp_rp_pipeline.py`; the earlier local rules propose
+candidates and the chromosome-wide pass chooses final events and assignments. See
 [RP rules and limitations](RECOMBINATION_README.md#optional-rp-event-rules).
 
 1. Introduction
@@ -31,7 +43,8 @@ The new logic is isolated in `vp_recombination.py`; see
            V1.3.2 skips siblings and cousins when their DNA files is missing a chromosome.
 
   Project Structure
-   - Visual_Phaser.V1.3.2.py: The main execution engine.
+   - Visual_Phaser.V1.3.3.py: The current experimental execution engine.
+   - Visual_Phaser.V1.3.2.py: The previous engine, retained for comparison.
    - VP_configV1.py: The configuration and parameter file.
    - min_map.txt: (Required) A genetic map file mapping physical positions (Mb) to
      genetic distances (cM).

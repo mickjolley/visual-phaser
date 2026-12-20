@@ -181,12 +181,17 @@ ARP_TOLERANCE = 750     # kb
 ```
 
 Missing `RP_SET_RULES` defaults to `legacy`. The existing selector remains in
-the engine unchanged; an explicit if/else selects the modular implementation
-in `vp_recombination.py`. `UNKNOWN_SNPS` independently controls no-call handling.
+the engine unchanged; an explicit if/else selects the shared chromosome-wide
+workflow in `vp_rp_pipeline.py`. `UNKNOWN_SNPS` independently controls no-call handling.
 
-The improved mode is an opt-in, conservative event-association rule set for
+The improved mode is an opt-in chromosome-wide inheritance search for
 three or more full siblings on autosomes, under the unrelated-parent model.
-It is not a full genotype-likelihood or global haplotype inference algorithm.
+It combines candidate event rules with raw genotype costs, midpoint association
+of uncertain NIR/HIR transitions, and FIR provenance/density checks. Search is
+exact through six siblings and approximate for larger sets. The objective is
+provisional, rather than a calibrated full genotype-likelihood model. Final
+lower bands follow the selected joint path. The local rules below supply its
+candidate grid; they no longer independently determine the final output.
 Chromosome X continues to use legacy RP rules. Cousin append retains the saved
 reference layout and does not recompute RPs.
 

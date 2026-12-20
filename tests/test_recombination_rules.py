@@ -403,8 +403,9 @@ def test_cli_modes_preserve_segments_and_missing_setting_is_legacy(tmp_path):
     assert not (output/'legacy_rp_decisions.json').exists()
     decisions = json.loads((output/'improved_rp_decisions.json').read_text())
     layout = generated['improved'][0]['Chr1']
-    assert layout['rps'] == sorted({d['position_bp'] for d in decisions['chromosomes']['1']
-                                   if d['status'] == 'retained'})
+    assert decisions['algorithm'] == 'chromosome_wide_inference'
+    assert layout['rps'] == sorted({e['position_bp']
+                                   for e in decisions['chromosome_inferences']['1']['events']})
     diagnostics_before = (output/'improved_rp_decisions.json').read_bytes()
     run_engine(tmp_path, inputs, output, maps, 'improved', False, chroms=(1,),
                cousins=True, rp_set_rules='improved')

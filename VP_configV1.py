@@ -55,8 +55,12 @@ With RP_SET_RULES = 'improved', this is an association allowance: directed
 transitions and intervening evidence can require distinct RPs within that distance.
 
 RP_SET_RULES: 'legacy' keeps the existing RP selector (default if omitted).
-'improved' enables modular event rules for three or more full siblings on autosomes,
-with uncertainty diagnostics and Bhérer map context. X uses legacy rules.
+'improved' uses chromosome-wide inheritance inference for three or more full siblings
+on autosomes, including uncertain NIR/HIR midpoints and FIR repair/density checks.
+Final lower bands follow the selected path; scanner tables retain their original
+values with FIR provenance comments. Search is exact through six siblings and
+approximate for larger sets. The method remains experimental. X uses legacy rules;
+cousin appends preserve the saved reference layout and existing comparison method.
 
 AUTO_RP_ASSIGN: Set AUTO_RP_ASSIGN to True if automatic assignment of
 recombination points is desired.
@@ -188,10 +192,10 @@ SAVE_SEG_FILES = True
 UNKNOWN_SNPS = 'legacy'  # Choose 'improved' to test; segment/RP results may change.
 
 # Opt-in modular RP event rules for three or more full siblings on autosomes.
-# Missing setting uses legacy. Segment detection/graphics are unchanged.
-# Improved uses directed transition evidence and records Bhérer map context;
+# Missing setting uses legacy. Improved selects chromosome-wide RPs and lower bands.
+# SNP classification and scanner tables keep the selected UNKNOWN_SNPS behavior.
 # ARP_TOLERANCE is an association distance, never an automatic merge rule.
-RP_SET_RULES = 'legacy'  # 'legacy' or 'improved'; independent of UNKNOWN_SNPS.
+RP_SET_RULES = 'legacy'  # 'improved' selects chromosome-wide RP inference; independent of UNKNOWN_SNPS.
 
 """""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
 You shouldn't have to change the parameters below.

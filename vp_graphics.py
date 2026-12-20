@@ -117,7 +117,142 @@ def pixel_positions(layout):
     return np.where(cb > ca, np.clip(bp, a, b), a+fraction*(b-a))
 
 
-def chromosome_image(positions, states, hir, fir, layout, path, coverage=None):
+def aggregate_snp_colors(positions, states, layout, sampled_colors):
+    """Keep observed SNP evidence that falls between pixel-center samples.
+
+    Geometry still uses physical/cM coordinates. As in the original SNP-bin
+    plot, an observed mismatch takes priority over matching calls in its bin.
+    A red pixel is evidence of a mismatch, not a called NIR segment or RP.
+    Pixel-center colors supply continuity only where no marker occupies a bin.
+    """
+    colors = np.asarray(sampled_colors, dtype=object).copy()
+    positions, states = np.asarray(positions), np.asarray(states)
+    inside = ((positions >= layout.get('start', 0)) & (positions < layout['end']))
+    if not inside.any():
+        return colors
+    indices = np.floor(x_position(positions[inside], layout)).astype(np.int64)
+    indices = np.clip(indices, 0, len(colors)-1)
+    priority = {'grey': 0, 'limegreen': 1, 'yellow': 2, 'crimson': 3}
+    values = np.array([priority.get(state, 0) for state in states[inside]], dtype=np.int8)
+    maxima = np.full(len(colors), -1, dtype=np.int8)
+    np.maximum.at(maxima, indices, values)
+    for name, value in priority.items():
+        colors[maxima == value] = name
+    return colors
+
+
+def paint_inferred_hir(image, layout, intervals):
+    """Show inferred sharing in the lower band without erasing observed evidence.
+
+    Only black lower-band pixels become blue. The SNP band, accepted FIR/HIR,
+    and grey missing coverage stay unchanged. Callers select which inferred
+    intervals have sufficiently unambiguous support for display.
+    """
+    output = np.asarray(image).copy()
+    if (output.ndim != 3 or output.shape[0] <= 20 or output.shape[2] != 3
+            or output.shape[1] != layout['pixels'][-1]):
+        raise ValueError('Inferred HIR requires an RGB chromosome image matching the saved layout')
+    for start, end in intervals:
+        if not math.isfinite(start) or not math.isfinite(end) or end <= start:
+            raise ValueError('Inferred HIR intervals must have finite increasing endpoints')
+        if end <= layout.get('start', 0) or start >= layout['end']:
+            continue
+        a = max(0, min(output.shape[1], int(x_position(max(start, layout.get('start', 0)), layout))))
+        b = max(a, min(output.shape[1], int(math.ceil(float(x_position(min(end, layout['end']), layout))))))
+        band = output[20:, a:b]
+        band[np.all(band == (0, 0, 0), axis=2)] = (0, 0, 255)
+    return output
+
+
+def render_inferred_band(image, layout, intervals, pair):
+    """Render the whole lower band from one joint inheritance path.
+
+    Keeping old blue/orange underneath new inferred states can create a joint
+    state that neither source contains. All covered lower-band colors therefore
+    come from the selected path. Observed SNP pixels and coverage grey survive.
+    Pixel centers use a common genomic axis for every comparison.
+    """
+    from vp_recombination import inheritance_consistent
+    output = np.asarray(image).copy()
+    if (output.ndim != 3 or output.shape[0] <= 20 or output.shape[2] != 3
+            or output.shape[1] != layout['pixels'][-1]):
+        raise ValueError('Joint display requires an RGB image matching the saved layout')
+    if not intervals:
+        raise ValueError('Joint display requires an inheritance path')
+    values = {'NIR': 0, 'HIR': 1, 'FIR': 2, 'UNKNOWN': None}
+    colors = {'NIR': (0, 0, 0), 'HIR': (0, 0, 255),
+              'FIR': (255, 165, 0), 'UNKNOWN': (128, 128, 128)}
+    previous = None
+    for interval in intervals:
+        start, end = interval['start_bp'], interval['end_bp']
+        if (not math.isfinite(start) or not math.isfinite(end) or end <= start
+                or (previous is not None and start != previous)):
+            raise ValueError('Joint display intervals must be ordered, contiguous and nonempty')
+        previous = end
+        observations = {tuple(name.split('-')): values[state]
+                        for name, state in interval['pair_states'].items()}
+        if not inheritance_consistent(observations, layout['siblings']):
+            raise ValueError('Cannot display an inconsistent joint inheritance interval')
+        if pair not in interval['pair_states']:
+            raise ValueError('Joint inheritance path has no state for '+pair)
+    points = pixel_positions(layout)
+    index = np.searchsorted([row['start_bp'] for row in intervals], points, side='right')-1
+    valid = (index >= 0) & (points < intervals[-1]['end_bp'])
+    band = output[20:]
+    covered = ~np.all(band == (128, 128, 128), axis=2)
+    states = np.full(len(points), 'UNKNOWN', dtype=object)
+    selected = np.array([row['pair_states'][pair] for row in intervals], dtype=object)
+    states[valid] = selected[index[valid]]
+    if np.any(np.any(covered, axis=0) & (states == 'UNKNOWN')):
+        raise ValueError('Joint path does not explain all covered pixels; refusing to hide them as grey')
+    for state, color in colors.items():
+        band[covered & (states == state)[None, :]] = color
+    return output
+
+
+def audit_rendered_inheritance(images, layout):
+    """Check every displayed lower-band pixel against full-sibling inheritance.
+
+    This checks rendered RGB data, not the intended inference JSON. Coverage
+    grey is unknown. Every sibling comparison must be present and aligned.
+    """
+    from itertools import combinations
+    from vp_recombination import inheritance_consistent
+    siblings = layout['siblings']
+    pairs = [a+'-'+b for a, b in combinations(siblings, 2)]
+    if set(images) != set(pairs):
+        raise ValueError('Rendered joint audit requires every sibling comparison')
+    colors = {(0, 0, 0): 0, (0, 0, 255): 1, (255, 165, 0): 2, (128, 128, 128): -1}
+    states = []
+    for pair in pairs:
+        image = np.asarray(images[pair])
+        if (image.ndim != 3 or image.shape[0] <= 20 or image.shape[2] != 3
+                or image.shape[1] != layout['pixels'][-1]):
+            raise ValueError('Rendered joint audit found misaligned graphics')
+        if not np.all(image[20:] == image[20]):
+            raise ValueError('Rendered segment band has inconsistent colors within a column')
+        column_states = np.full(image.shape[1], -2, dtype=np.int8)
+        for rgb, value in colors.items():
+            column_states[np.all(image[20] == rgb, axis=1)] = value
+        if np.any(column_states == -2):
+            raise ValueError('Rendered segment band has an unrecognized color')
+        states.append(column_states)
+    columns = np.array(states).T
+    patterns, counts = np.unique(columns, axis=0, return_counts=True)
+    invalid = []
+    for pattern, count in zip(patterns, counts):
+        observations = {tuple(pair.split('-')): (int(value) if value >= 0 else None)
+                        for pair, value in zip(pairs, pattern)}
+        if not inheritance_consistent(observations, siblings):
+            invalid.append(dict(pair_states={pair: ('UNKNOWN' if value < 0 else
+                ('NIR', 'HIR', 'FIR')[value]) for pair, value in zip(pairs, pattern)}, pixels=int(count)))
+    return dict(pixels_checked=len(columns), patterns_checked=len(patterns),
+                inconsistent_pixels=sum(item['pixels'] for item in invalid),
+                all_hir_pixels=int(np.count_nonzero(np.all(columns == 1, axis=1))) if len(siblings) >= 3 else 0,
+                inconsistent_patterns=invalid)
+
+
+def chromosome_image(positions, states, hir, fir, layout, path, coverage=None, inferred_hir=None):
     """Rasterize continuous intervals at display resolution, not one shape/SNP."""
     positions, states = np.asarray(positions), np.asarray(states)
     bp = pixel_positions(layout)
@@ -129,6 +264,7 @@ def chromosome_image(positions, states, hir, fir, layout, path, coverage=None):
                  & (positions[index+1]-positions[index] <= 1000000)
                  & (states[index] != 'grey') & (states[index+1] != 'grey'))
         colors[valid] = states[index[valid]]
+    colors = aggregate_snp_colors(positions, states, layout, colors)
     covered = valid.copy()
     if coverage is not None:
         raw_positions, observed = (np.asarray(values) for values in coverage)
@@ -154,6 +290,8 @@ def chromosome_image(positions, states, hir, fir, layout, path, coverage=None):
             b = max(a, min(len(bp), int(math.ceil(float(x_position(end, layout))))))
             image[20:, a:b] = rgb
     image[20:, ~covered] = (128, 128, 128)
+    if inferred_hir is not None:
+        image = paint_inferred_hir(image, layout, inferred_hir)
     Image.fromarray(image).save(path)
 
 

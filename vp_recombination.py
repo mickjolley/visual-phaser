@@ -55,7 +55,7 @@ class PairEvidence:
         return self.states[index] if 0 <= index < len(self.states) else None
 
 
-def collect_evidence(pair_plots, siblings, chromosome_length):
+def collect_evidence(pair_plots, siblings, chromosome_length, ignore_coverage_transitions=False):
     """Copy plot evidence, including directions; do not mutate input frames.
 
     previous_marker_bp describes a display-bin interval, NOT a statistical
@@ -72,10 +72,14 @@ def collect_evidence(pair_plots, siblings, chromosome_length):
         states = tuple(STATES.get(color) for color in clean['bar'])
         item = PairEvidence((pair[0], pair[1]), positions, states)
         evidence.append(item)
-        for index in range(1, len(positions)):
-            if states[index] != states[index-1]:
+        previous = None
+        for index in range(len(positions)):
+            if ignore_coverage_transitions and states[index] is None:
+                continue
+            if previous is not None and states[index] != states[previous]:
                 transitions.append(Transition(item.pair, int(positions[index]),
-                    states[index-1], states[index], int(positions[index-1])))
+                    states[previous], states[index], int(positions[previous])))
+            previous = index
     return evidence, sorted(transitions, key=lambda item: (item.bp, item.pair))
 
 
@@ -351,7 +355,7 @@ def dismiss_suspect_clusters(decisions, evidence, chromosome,
         hi = max(item['end_bp'] for item in cluster)
         untouched = [item for item in evidence if assignment not in item.pair]
         if not untouched or any(item.state_at(lo-1) != 2 or any(
-                state != 2 for point, state in zip(item.positions, item.states)
+                state not in (2, None) for point, state in zip(item.positions, item.states)
                 if lo <= point <= hi) for item in untouched):
             index += 1
             continue
@@ -378,7 +382,7 @@ def dismiss_suspect_clusters(decisions, evidence, chromosome,
                 continue
             for _, row in fir.iterrows():
                 start, end, support = int(row['Start Mb']), int(row['Finish Mb']), int(row['No. SNPs'])
-                if lo < start < end < hi:
+                if lo < start < end <= hi:
                     islands.append(dict(pair=pair, start_bp=start, end_bp=end, snps=support))
         # Each comparison must contain the same marginal island, not strong
         # independent support or merely an unrelated short segment nearby.
@@ -415,7 +419,8 @@ def dismiss_suspect_clusters(decisions, evidence, chromosome,
 
 def select_improved_rp_boundaries(pair_plots, chromosome_length, tolerance_kb,
                                   assign, siblings, chromosome, archive_path=None,
-                                  segment_tables=None, fir_snp_min=None):
+                                  segment_tables=None, fir_snp_min=None,
+                                  ignore_coverage_transitions=False):
     """Return positions, assignments and per-event inspectable decisions.
 
     This conservative rule set is for three or more full siblings on autosomes. It
@@ -427,7 +432,8 @@ def select_improved_rp_boundaries(pair_plots, chromosome_length, tolerance_kb,
         raise ValueError('Improved RP rules require at least three distinct full siblings')
     if not np.isfinite(tolerance_kb) or tolerance_kb < 0:
         raise ValueError('ARP_TOLERANCE must be finite and nonnegative')
-    evidence, transitions = collect_evidence(pair_plots, siblings, chromosome_length)
+    evidence, transitions = collect_evidence(pair_plots, siblings, chromosome_length,
+                                            ignore_coverage_transitions)
     expected = {frozenset(pair) for pair in combinations(siblings, 2)}
     if len(evidence) != len(expected) or {frozenset(item.pair) for item in evidence} != expected:
         raise ValueError('Improved RP rules require all sibling pair comparisons exactly once')
@@ -545,6 +551,21 @@ def write_decisions(path, chromosome_results):
     """Publish diagnostics only after successful workbook generation."""
     payload = dict(rp_set_rules='improved', chromosomes={str(chrom): result.get('rp_decisions', [])
         for chrom, result in sorted(chromosome_results.items())})
+    audits = {str(chrom): result['joint_interval_audit']
+              for chrom, result in sorted(chromosome_results.items())
+              if result.get('joint_interval_audit') is not None}
+    if audits:
+        payload['joint_interval_audits'] = audits
+    inferences = {str(chrom): result['chromosome_inference']
+                  for chrom, result in sorted(chromosome_results.items())
+                  if result.get('chromosome_inference') is not None}
+    if inferences:
+        payload['algorithm'] = 'chromosome_wide_inference'
+        payload['chromosome_inferences'] = inferences
+        payload['rendered_inheritance_audits'] = {
+            str(chrom): result['rendered_inheritance_audit']
+            for chrom, result in sorted(chromosome_results.items())
+            if result.get('rendered_inheritance_audit') is not None}
     path = Path(path)
     descriptor, temporary = tempfile.mkstemp(prefix='.vp-rp-', suffix='.json', dir=path.parent)
     try:

@@ -25,6 +25,7 @@ from vp_graphics import make_layout, column_pixels, x_position, display_position
 from vp_workbook import read_layouts, append_workbook, serialize
 
 ROOT = Path(__file__).resolve().parents[1]
+from conftest import ENGINE_PATH
 END = 249250621
 
 
@@ -161,7 +162,7 @@ def run_engine(folder, inputs, output, maps, name, cm, cousins=False, chroms=(1,
         'REPAIR_FILES = False', 'SHOW_NO_MATCHES = '+repr(show_no_matches),
         'SAVE_SEG_FILES = '+repr(save_segments),
     ]), encoding='utf-8')
-    result = subprocess.run([sys.executable, str(ROOT/'Visual_Phaser.V1.3.2.py'), str(config)],
+    result = subprocess.run([sys.executable, str(ENGINE_PATH), str(config)],
                             cwd=ROOT, capture_output=True, text=True, timeout=120)
     assert result.returncode == 0, result.stdout+'\n'+result.stderr
     return output/(name+'.xlsx')
