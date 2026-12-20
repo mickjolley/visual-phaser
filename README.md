@@ -1,5 +1,8 @@
 # visual-phaser
 
+[Workbook graphic alignment utility](tools/ALIGN_WORKBOOK_GRAPHICS_README.md)
+repairs the top-picture alignment when moving a workbook between Excel and Calc.
+
 See the [comprehensive improved-mode guide](IMPROVED_MODE_README.md) for the
 inheritance model, analysis order, modules, configuration rationale, literature
 and validation results.
