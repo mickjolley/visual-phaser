@@ -14,14 +14,35 @@ from openpyxl.styles import Alignment, Font
 from openpyxl.utils import get_column_letter
 
 
+def display_mode(selection):
+    """Resolve the config without treating the nonempty string 'lmo' as True."""
+    if selection is True:
+        return 'cm'
+    if selection is False:
+        return 'bp'
+    if selection == 'lmo':
+        return 'lmo'
+    raise ValueError("LINEAR_CHROMOSOME must be True, False or 'lmo'")
+
+
 def coordinate(bp, layout):
     if layout['mode'] == 'cm':
         return np.interp(bp, layout['map_bp'], layout['map_cm'])
+    if layout['mode'] == 'lmo':
+        return np.interp(bp, layout['marker_bp'], np.arange(len(layout['marker_bp'])))
     return np.asarray(bp, dtype=float)
 
 
+def inverse_coordinate(value, layout):
+    if layout['mode'] == 'cm':
+        return np.interp(value, layout['map_cm'], layout['map_bp'])
+    if layout['mode'] == 'lmo':
+        return np.interp(value, np.arange(len(layout['marker_bp'])), layout['marker_bp'])
+    return np.asarray(value, dtype=float)
+
+
 def display_position(bp, layout):
-    value = float(coordinate(bp, layout))
+    value = float(coordinate(bp, layout)) if layout['mode'] == 'cm' else float(bp)
     return round(value if layout['mode'] == 'cm' else value / 1000000, 6)
 
 
@@ -48,20 +69,32 @@ def first_covered_position(tracks):
     return min(starts) if starts else 0
 
 
-def make_layout(end, rp_bp, width, linear_cm, map_bp, map_cm, siblings, start=0):
+def make_layout(end, rp_bp, width, linear_cm, map_bp, map_cm, siblings, start=0,
+                marker_positions=None):
     if end <= 0 or not math.isfinite(width) or width <= 0:
         raise ValueError('Chromosome length and display width must be positive')
     if not 0 <= start < end:
         raise ValueError('Graphic start must precede the chromosome end')
+    mode = display_mode(linear_cm)
     bp, cm = np.asarray(map_bp), np.asarray(map_cm)
-    if linear_cm and (len(bp) < 2 or len(bp) != len(cm)
+    if mode == 'cm' and (len(bp) < 2 or len(bp) != len(cm)
                       or not np.isfinite(bp).all() or not np.isfinite(cm).all()
                       or (np.diff(bp) <= 0).any() or (np.diff(cm) < 0).any()
                       or cm[-1] <= cm[0]):
         raise ValueError('cM-linear graphics require an increasing genetic map')
-    layout = {'version': 1, 'mode': 'cm' if linear_cm else 'bp', 'start': int(start), 'end': int(end),
-              'map_bp': bp.tolist() if linear_cm else [],
-              'map_cm': cm.tolist() if linear_cm else [], 'siblings': list(siblings)}
+    layout = {'version': 1, 'mode': mode, 'start': int(start), 'end': int(end),
+              'map_bp': bp.tolist() if mode == 'cm' else [],
+              'map_cm': cm.tolist() if mode == 'cm' else [], 'siblings': list(siblings)}
+    if mode == 'lmo':
+        markers = np.asarray(marker_positions, dtype=float)
+        if markers.ndim != 1 or not np.isfinite(markers).all():
+            raise ValueError('Legacy marker-order graphics require finite marker positions')
+        markers = np.unique(markers[(markers >= start) & (markers <= end)])
+        if len(markers) < 2:
+            raise ValueError('Legacy marker-order graphics require at least two distinct markers')
+        # Every distinct master-table position occupies one step. Virtual end
+        # boundaries occupy at most one additional step, rather than Mb of grey.
+        layout['marker_bp'] = np.unique(np.r_[start, markers, end]).tolist()
     rps = sorted({int(p) for p in rp_bp if start < p < end})
     edges = [int(start)] + rps + [int(end)]
     lo, hi = float(coordinate(start, layout)), float(coordinate(end, layout))
@@ -74,7 +107,7 @@ def make_layout(end, rp_bp, width, linear_cm, map_bp, map_cm, siblings, start=0)
         ca, cb = float(coordinate(a, layout)), float(coordinate(b, layout))
         count = max(1, math.ceil((cb-ca)/(hi-lo) * width / 1700))
         for value in np.linspace(ca, cb, count+1)[1:-1]:
-            point = int(round(np.interp(value, cm, bp))) if linear_cm else int(round(value))
+            point = int(round(float(inverse_coordinate(value, layout))))
             if boundaries[-1] < point < b:
                 boundaries.append(point)
         boundaries.append(b)
@@ -113,14 +146,14 @@ def pixel_positions(layout):
     if layout['mode'] == 'bp':
         return a+fraction*(b-a)
     ca, cb = coordinate(a, layout), coordinate(b, layout)
-    bp = np.interp(ca+fraction*(cb-ca), layout['map_cm'], layout['map_bp'])
+    bp = inverse_coordinate(ca+fraction*(cb-ca), layout)
     return np.where(cb > ca, np.clip(bp, a, b), a+fraction*(b-a))
 
 
 def aggregate_snp_colors(positions, states, layout, sampled_colors):
     """Keep observed SNP evidence that falls between pixel-center samples.
 
-    Geometry still uses physical/cM coordinates. As in the original SNP-bin
+    Geometry uses the selected BP/cM/marker axis. As in the original SNP-bin
     plot, an observed mismatch takes priority over matching calls in its bin.
     A red pixel is evidence of a mismatch, not a called NIR segment or RP.
     Pixel-center colors supply continuity only where no marker occupies a bin.
@@ -299,6 +332,21 @@ def scale_image(layout, path):
     pixels = layout['pixels'][-1]
     image = Image.new('RGB', (pixels, 35), 'white')
     draw, font = ImageDraw.Draw(image), ImageFont.load_default()
+    if layout['mode'] == 'lmo':
+        # Tick positions follow marker order; their labels are physical Mb.
+        # Unequal Mb increments expose the non-linear physical scale.
+        draw.line((0, 32, pixels-1, 32), fill='black')
+        for x in range(0, pixels, 20):
+            major = x % 100 == 0
+            draw.line((x, 24 if major else 29, x, 34), fill='black')
+            if major:
+                value = np.interp(x, layout['pixels'], coordinate(layout['boundaries'], layout))
+                bp = float(inverse_coordinate(value, layout))
+                label = '%g' % (bp/1000000)
+                size = draw.textbbox((0, 0), label, font=font)[2]
+                draw.text((max(0, min(pixels-size, x-size/2)), 4), label, fill='black', font=font)
+        image.save(path)
+        return
     start = float(coordinate(layout['boundaries'][0], layout))
     end = float(coordinate(layout['end'], layout))
     target = (end-start)/max(2, pixels//100)
@@ -325,6 +373,8 @@ def set_columns(ws, layout, scale_on):
         ws.column_dimensions[get_column_letter(i)].width = width
     if scale_on:
         ws['G1'], ws['G2'] = 'Scale (%s)' % unit, 'RP position (%s)' % unit
+        if layout['mode'] == 'lmo':
+            ws['G1'] = 'Scale (Mb, LMO)'
         ws.column_dimensions['G'].width = max(ws.column_dimensions['G'].width, len(ws['G2'].value)+2)
         for bp in [layout['boundaries'][0]]+layout['rps']+[layout['end']]:
             col = 8+layout['boundaries'].index(bp)

@@ -1,5 +1,8 @@
 # Experimental chromosome-wide inference
 
+Display scaling is independent of inference: `LINEAR_CHROMOSOME` accepts
+`True` (cM), `False` (BP), or `'lmo'` (legacy marker order with Mb ruler labels).
+
 The [comprehensive improved-mode README](IMPROVED_MODE_README.md) documents the
 current GUI pipeline, legacy differences, parameter rationale, literature and tests.
 

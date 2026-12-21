@@ -6,6 +6,7 @@ staged archive replaces the original only after it passes the ZIP CRC check.
 from copy import deepcopy
 from io import BytesIO
 import json
+import math
 import os
 from pathlib import Path
 import posixpath
@@ -102,8 +103,14 @@ def _read_layout_details(path):
     mapping = sheets(parts)
     graphic_rows = {}
     for name, layout in layouts.items():
-        if layout.get('version') != 1 or layout.get('mode') not in ('bp', 'cm'):
+        if layout.get('version') != 1 or layout.get('mode') not in ('bp', 'cm', 'lmo'):
             raise ValueError('Unsupported saved graphic layout')
+        if layout['mode'] == 'lmo':
+            markers = layout.get('marker_bp', [])
+            if (len(markers) < 2 or any(not isinstance(p, (int, float)) or not math.isfinite(p) for p in markers)
+                    or any(b <= a for a, b in zip(markers, markers[1:]))
+                    or markers[0] != layout['boundaries'][0] or markers[-1] != layout['end']):
+                raise ValueError('Invalid saved legacy marker-order axis')
         root = ET.fromstring(parts[mapping[name]])
         graphic_rows[name] = 3
         for row in child(root, 'sheetData'):

@@ -29,7 +29,7 @@ import multiprocessing
 import threading
 import json
 from openpyxl.cell.cell import Cell
-from vp_graphics import make_layout, first_covered_position, chromosome_image, scale_image, set_columns, add_image, add_rp_labels
+from vp_graphics import display_mode, make_layout, first_covered_position, chromosome_image, scale_image, set_columns, add_image, add_rp_labels
 from vp_workbook import write_layouts, read_cousin_layouts, append_workbook, write_archive
 
 def confirm_reference_overwrite(path):
@@ -927,10 +927,11 @@ def thread_chromosome(chrom, match_pairs, individuals, files_path, map_positions
         if config_params['CHROM_TRUE_SIZE']:
             factor = ((float(np.interp(chr_len, map_positions, map_cms))
                        - float(np.interp(graphic_start, map_positions, map_cms)))/config_params['REFERENCE_CM']
-                      if config_params['LINEAR_CHROMOSOME'] else (chr_len-graphic_start)/249250621)
+                      if display_mode(config_params['LINEAR_CHROMOSOME']) == 'cm' else (chr_len-graphic_start)/249250621)
             width *= factor
         layout = make_layout(chr_len, selected, width, config_params['LINEAR_CHROMOSOME'],
-                             map_positions, map_cms, siblings, start=graphic_start)
+                             map_positions, map_cms, siblings, start=graphic_start,
+                             marker_positions=dtot['position'].to_numpy())
     generated = []
     inferred_images = {}
     for pair_name, positions, states, hir, fir, coverage in tracks:
@@ -1134,6 +1135,11 @@ def export_segments(segments, working_directory, excel_file_name, run_parameters
 
 if __name__ == "__main__":
     start_time = time.time()
+    try:
+        requested_mode = display_mode(LINEAR_CHROMOSOME)
+    except ValueError as error:
+        print('[VP_CONFIG_ERROR] '+str(error), flush=True)
+        sys.exit(2)
     print('Visual Phaser V1.3.3 — experimental evidence revision', flush=True)
     if RP_SET_RULES == 'improved':
         print('[VP_RP] Algorithm: chromosome-wide inheritance inference with midpoint and FIR quality reviews.', flush=True)
@@ -1150,10 +1156,9 @@ if __name__ == "__main__":
     xlname = os.path.join(wdir, f"{EXCEL_FILE_NAME}.xlsx")
     saved_layouts, last_rows, graphic_rows = read_cousin_layouts(xlname) if COUSINS else ({}, {}, {})
     if COUSINS:
-        requested_mode = 'cm' if LINEAR_CHROMOSOME else 'bp'
         if any(layout['mode'] != requested_mode for layout in saved_layouts.values()):
             saved_modes = {layout['mode'] for layout in saved_layouts.values()}
-            names = {'cm': 'cM', 'bp': 'base-pair'}
+            names = {'cm': 'cM', 'bp': 'base-pair', 'lmo': 'legacy marker order'}
             message = [
                 'Cousin comparisons cannot be added because the chromosome scales differ.',
                 'Reference workbook: '+os.path.normpath(xlname),
@@ -1161,7 +1166,7 @@ if __name__ == "__main__":
                 'Selected scale: '+names[requested_mode]+' (LINEAR_CHROMOSOME = '+str(LINEAR_CHROMOSOME)+').',
             ]
             if len(saved_modes) == 1:
-                required = 'True' if 'cm' in saved_modes else 'False'
+                required = {'cm': 'True', 'bp': 'False', 'lmo': "'lmo'"}[next(iter(saved_modes))]
                 message.append('Set LINEAR_CHROMOSOME = '+required+' in the configuration, save it, and run again.')
             else:
                 message.append('This reference contains mixed scales. Use separate reference workbooks for each scale.')
@@ -1293,7 +1298,7 @@ if __name__ == "__main__":
             generated_images.extend(res['generated_images'])
             if not COUSINS:
                 ws.cell(1,1).value, ws.cell(2,1).value = RESOLUTION, ARP_TOLERANCE
-                ws.cell(4,1).value = 3 if LINEAR_CHROMOSOME else (2 if CHROM_TRUE_SIZE else 1)
+                ws.cell(4,1).value = 4 if requested_mode == 'lmo' else (3 if requested_mode == 'cm' else (2 if CHROM_TRUE_SIZE else 1))
                 if AUTO_REC_PNTS:
                     ws.cell(5,1).value = 1
 

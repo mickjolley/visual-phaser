@@ -1,5 +1,9 @@
 # visual-phaser
 
+`LINEAR_CHROMOSOME` accepts `True` (linear cM), `False` (linear base pairs),
+or `'lmo'` (legacy marker-order spacing with Mb labels). The GUI offers all three;
+see [display modes](IMPROVED_MODE_README.md#legacy-marker-order-display).
+
 [Workbook graphic alignment utility](tools/ALIGN_WORKBOOK_GRAPHICS_README.md)
 repairs the top-picture alignment when moving a workbook between Excel and Calc.
 
@@ -110,8 +114,9 @@ candidates and the chromosome-wide pass chooses final events and assignments. Se
    - CHROM_TRUE_SIZE: If True, chromosome widths are proportional to their length
      in the selected units; otherwise all chromosomes have the same base width.
    - LINEAR_CHROMOSOME: True selects a linear cM scale; False selects a linear
-     base-pair scale. Row 2 and the ruler share units (cM or Mb). Unobserved
-     regions remain grey. RPs can be displayed in either mode.
+     base-pair scale; 'lmo' selects legacy marker order with Mb labels.
+     Row 2 and the ruler share units (cM or Mb). Unobserved regions remain grey;
+     their width follows the selected axis. RPs work in all three modes.
    - New references save their genomic layout for offline cousin appends.
      Appends preserve existing manual cells and unrelated workbook parts.
      Cousin graphics follow the existing column-G labels with the upstream

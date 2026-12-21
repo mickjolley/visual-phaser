@@ -122,9 +122,10 @@ FIELD_DEFINITIONS = {
         'default': False,
     },
     'LINEAR_CHROMOSOME': {
-        'type': 'boolean',
+        'type': 'choice',
         'label': 'LINEAR_CHROMOSOME',
-        'tooltip': 'True for a linear cM scale; False for a linear base-pair scale. Graphics and worksheet columns share the selected axis.',
+        'tooltip': "True for linear cM; False for linear base pairs; lmo for legacy marker order. Ruler, graphics and columns share the axis. LMO labels show Mb, with sparse marker regions compressed.",
+        'choices': ['True', 'False', 'lmo'],
         'default': False,
     },
     'MERGE_FILES': {

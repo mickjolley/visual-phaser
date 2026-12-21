@@ -75,7 +75,7 @@ FILE MANAGEMENT:
 
 DISPLAY OPTIONS:
   • CHROM_TRUE_SIZE              - Use true vs. normalized sizes
-  • LINEAR_CHROMOSOME            - True: linear cM; False: linear base pairs
+  • LINEAR_CHROMOSOME            - True: linear cM; False: linear base pairs; lmo: marker order (Mb)
   • SHOW_NO_MATCHES              - Include unmatched pairs
   • SHOW_TIMES                   - Display timing info
   • SHOW_MATCH_PAIR_PROGRESS     - Show progress messages

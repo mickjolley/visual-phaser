@@ -326,7 +326,7 @@ These are the current distributed defaults, not claimed optima:
 | `REPAIR_FILES` | `True` | Enables inherited isolated-marker smoothing before scanning; provenance review compares with unrepaired calls |
 | `AUTO_REC_PNTS` | `True` | Enables automatic RP selection |
 | `AUTO_RP_ASSIGN` | `True` | Enables labels on selected events |
-| `LINEAR_CHROMOSOME` | `False` | `False`: BP-linear geometry; `True`: cM-linear geometry; does not select a different inheritance model |
+| `LINEAR_CHROMOSOME` | `False` | `False`: BP-linear; `True`: cM-linear; `'lmo'`: legacy marker order with Mb labels; does not select a different inheritance model |
 | `RESOLUTION` | 1 | Graphic sampling/width setting; RP evidence is constructed from genomic coordinates rather than image-bin edges |
 
 The inherited `MM_DIST` behavior has an important boundary detail:
@@ -433,6 +433,31 @@ not validation that the chosen state is biologically correct.
 Column widths, RP positions and the ruler use the same display transform in
 BP-linear or cM-linear mode. A physical midpoint RP can therefore appear away
 from the visual center of its bounds in cM-linear mode.
+
+### Legacy marker-order display
+
+```python
+LINEAR_CHROMOSOME = 'lmo'
+```
+
+This third display option spaces distinct positions in the chromosome's merged
+master marker table equally. Physical positions between markers are interpolated
+on that axis. Sparse regions, including centromeric marker gaps, compress;
+dense regions expand. The ruler and row-2 RP labels show **Mb**, with unequal
+physical increments along the marker-order ruler. `G1` identifies this as LMO.
+
+The marker axis is saved in the workbook and reused when cousins are appended,
+even if their marker set differs. Cousin appends must select the same display
+mode as the reference. RP inference, assignments and segment thresholds are
+independent of this display choice. `CHROM_TRUE_SIZE`, if enabled in LMO, adjusts
+the overall width by physical chromosome span as in BP mode.
+
+LMO restores the legacy style of non-linear physical spacing; it is not a
+pixel-identical reconstruction of an old workbook. It uses distinct master-table
+positions with continuous interpolation, while historical graphics used bins of
+marker rows. Old manual column adjustments and different input/merge choices
+can also change the appearance. Gaps occupy marker steps rather than their full
+physical width; no centromere coordinates are deleted from the data.
 
 The normal `<workbook_name>_rp_decisions.json` contains:
 

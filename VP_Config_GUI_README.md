@@ -135,7 +135,7 @@ The GUI uses an automatic version detection system to select which Visual_Phaser
 
 ### Display Options
 - **CHROM_TRUE_SIZE**: Use true chromosome sizes vs. normalized
-- **LINEAR_CHROMOSOME**: True for linear cM; False for linear base-pair display
+- **LINEAR_CHROMOSOME**: True for linear cM; False for linear base pairs; lmo for legacy marker-order spacing with Mb labels. All three share their axis between graphics, ruler and RP columns.
 - **SHOW_NO_MATCHES**: Include pairs with no matching segments
 - **SHOW_TIMES**: Display elapsed time for each step
 - **SHOW_MATCH_PAIR_PROGRESS**: Show progress notifications

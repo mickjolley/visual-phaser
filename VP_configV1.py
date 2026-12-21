@@ -33,17 +33,19 @@ matches. If only siblings are being compared set this to True.
 CHROM_TRUE_SIZE: Set to True for true size. Set to False for normalized size.
 
 LINEAR_CHROMOSOME: True uses a linear genetic-distance (cM) scale; False uses
-a linear base-pair scale. Graphics, ruler and worksheet columns share this axis.
+a linear base-pair scale; 'lmo' uses legacy marker order (equal spacing per
+distinct master-table marker, sparse regions compressed, ruler labels in Mb).
+Graphics, ruler and worksheet columns share this axis. RP inference is unchanged.
 
 MERGE_FILES: Set to True if merging of DNA files is desired. If it is desired
 to treat match pairs separately, set to False. This is useful if one of the
 files is missing a lot of SNPs or if LINEAR_CHROMOSOME is set to True. Missing
 SNPs are shown in gray. Default = True.
 
-RESOLUTION: Display width multiplier in both modes; 1 is about 1000 pixels.
+RESOLUTION: Display width multiplier in all modes; 1 is about 1000 pixels.
 For normalized size it is advised to keep it under 10.
 
-AUTO_REC_PNTS: Calculate RPs in either cM or base-pair mode. Cousin appends
+AUTO_REC_PNTS: Calculate RPs in cM, base-pair or legacy marker-order mode. Cousin appends
 preserve the reference workbook's RP columns and saved genomic layout.
 
 ARP_TOLERANCE: Grouping distance for approximate NIR/HIR RP transitions in kb.
@@ -137,7 +139,7 @@ SHOW_NO_MATCHES = True
 # Chromosome true size. Set to False for normalized size.
 CHROM_TRUE_SIZE = False
 
-# Linear cM scale when True; linear base-pair scale when False.
+# True: linear cM; False: linear base pairs; 'lmo': legacy marker order (Mb labels).
 LINEAR_CHROMOSOME = False
 
 # Select merging of DNA files. Default = True

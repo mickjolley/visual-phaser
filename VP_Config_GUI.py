@@ -29,7 +29,7 @@ TOOLTIPS = {
     'EXCEL_FILE_NAME': 'Name of the output workbook without .xlsx.',
     'SHOW_NO_MATCHES': 'Set False to hide no-match rows.',
     'CHROM_TRUE_SIZE': 'True for true chromosome size; False for normalized size.',
-    'LINEAR_CHROMOSOME': 'True for a linear cM scale; False for a linear base-pair scale.',
+    'LINEAR_CHROMOSOME': "True for a linear cM scale; False for a linear base-pair scale; lmo for legacy marker order (equal marker spacing, ruler labels in Mb). Sparse regions compress. RP inference is unchanged.",
     'MERGE_FILES': 'True to merge DNA files before comparison.',
     'RESOLUTION': 'Resolution value. Recommended below 10 for normalized size.',
     'AUTO_REC_PNTS': 'True to calculate recombination points automatically.',
@@ -615,7 +615,7 @@ class VPConfigBoaFrame(wx.Frame):
               name='linearChromLabel', parent=self.boolPanel, pos=wx.Point(13,
               77), size=wx.Size(142, 17), style=0)
 
-        self.linearChromCombo = wx.ComboBox(choices=['True', 'False'],
+        self.linearChromCombo = wx.ComboBox(choices=['True', 'False', 'lmo'],
               id=wxID_VPCONFIGBOAFRAMELINEARCHROMCOMBO, name='linearChromCombo',
               parent=self.boolPanel, pos=wx.Point(214, 75), size=wx.Size(100,
               21), style=wx.CB_READONLY, value='True')
@@ -1020,6 +1020,10 @@ class VPConfigBoaFrame(wx.Frame):
         return [line.strip() for line in value.splitlines() if line.strip()]
 
     def _format_value(self, var_name, value):
+        if var_name == 'LINEAR_CHROMOSOME':
+            if value is True or value is False or value == 'lmo':
+                return repr(value)
+            raise ValueError("LINEAR_CHROMOSOME must be True, False or 'lmo'")
         if var_name in RAW_STRING_FIELDS:
             return repr(str(value))
         if var_name in LIST_FIELDS or var_name in LINE_LIST_FIELDS:
@@ -1033,6 +1037,11 @@ class VPConfigBoaFrame(wx.Frame):
         return repr(str(value))
 
     def _collect_control_value(self, var_name, control):
+        if var_name == 'LINEAR_CHROMOSOME':
+            value = control.GetValue()
+            if value not in ('True', 'False', 'lmo'):
+                raise ValueError("LINEAR_CHROMOSOME must be True, False or 'lmo'")
+            return 'lmo' if value == 'lmo' else value == 'True'
         if var_name in ('UNKNOWN_SNPS', 'RP_SET_RULES') and control.GetValue() not in ('legacy', 'improved'):
             raise ValueError("%s must be 'legacy' or 'improved'" % var_name)
         if var_name in LIST_FIELDS:
@@ -1049,6 +1058,11 @@ class VPConfigBoaFrame(wx.Frame):
         return control.GetValue()
 
     def _populate_control(self, var_name, control, value):
+        if var_name == 'LINEAR_CHROMOSOME':
+            if value is not True and value is not False and value != 'lmo':
+                raise ValueError("LINEAR_CHROMOSOME must be True, False or 'lmo'")
+            control.SetValue(str(value))
+            return
         if var_name in ('UNKNOWN_SNPS', 'RP_SET_RULES') and value not in ('legacy', 'improved'):
             raise ValueError("%s must be 'legacy' or 'improved'" % var_name)
         if var_name in LIST_FIELDS:
