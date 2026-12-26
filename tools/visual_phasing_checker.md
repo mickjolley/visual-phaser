@@ -1,0 +1,885 @@
+# Visual Phasing Checker
+
+**Technical description and user guide**  
+Companion module: `visual_phasing_checker.py`  
+Revision: initial implementation, 25 December 2026  
+Related project: [Visual Phaser — mickjolley/visual-phaser](https://github.com/mickjolley/visual-phaser)
+
+## 1. Purpose
+
+Visual Phaser generates Excel workbooks from DNA comparisons between siblings, with additional cousin comparisons supporting the assignment of ancestral chromosome segments. A researcher may subsequently edit recombination points (RPs), fill colors, grandparent labels, segment boundaries, and merged cells.
+
+Those edits can leave a workbook visually plausible but internally inconsistent. For example, an RP may name one sibling while the colors of another sibling change at that boundary. A copied cell may display the name of a grandparent but retain the color of a different grandparent. An assigned fully identical region may disagree with the original pairwise chromosome comparison.
+
+`visual_phasing_checker.py` is a standalone, **read-only consistency checker** intended to be run repeatedly as a visual phasing workbook is developed. It validates the edited workbook without reopening the original raw DNA files.
+
+Its objectives are to:
+
+- Recognize the workbook's sibling layout and four grandparent assignments.
+- Check each haplotype assignment for consistent names, fills, and parental side.
+- Compare changes between adjacent phase blocks with the recorded RPs.
+- Flag probable missing, mislabeled, extra, or coincident recombination events.
+- Independently compare the assigned phase with the HIR/FIR/NIR information visible in the embedded Visual Phaser graphics, when those graphics can be read and aligned.
+- Produce a human-readable diagnostic report on standard output and in a text log.
+- Make the same results available programmatically for later integration into Visual Phaser.
+
+**The checker does not repair or save the workbook.** A finding identifies a location to investigate; it does not select a replacement assignment, change an RP, or determine the underlying SNP genotype.
+
+---
+
+## 2. Installation and quick start
+
+### Requirements
+
+- Python 3.8 or later. The source was checked for Python 3.8 syntax compatibility; execution tests for the initial release used Python 3.12.
+- `openpyxl` to read the XLSX workbook, worksheet styles, merged ranges, column dimensions, and embedded drawing information.
+- `Pillow` for the optional image-based comparison (enabled by default).
+
+Install compatible dependency releases in the Python environment that runs the checker:
+
+```cmd
+python -m pip install openpyxl pillow
+```
+
+For an older Python installation, use versions of the dependencies that support that Python release.
+
+The checker does not require Microsoft Excel, LibreOffice, pandas, a GEDCOM file, a genetic map, or an internet connection. It reads an existing workbook directly.
+
+Copy the module into the Visual Phaser project directory, or another directory from which it can be executed.
+
+### Basic usage
+
+```cmd
+python visual_phasing_checker.py --input "siblings 6.xlsx"
+```
+
+A report is printed to the console and written to:
+
+```text
+check_result.log
+```
+
+The log is created in the current working directory, not necessarily the directory containing the workbook. It is replaced on each run unless a different log filename is supplied.
+
+### Check cells and recombination assignments only
+
+```cmd
+python visual_phasing_checker.py --input "siblings 6.xlsx" --no-images
+```
+
+This is particularly useful while editing, when comparing a workbook saved by a different spreadsheet application, or when the embedded graphics have been removed or altered.
+
+### Save a separate report for each workbook revision
+
+```cmd
+python visual_phasing_checker.py --input "siblings 6.xlsx" --log "siblings 6 check.log"
+```
+
+```cmd
+python visual_phasing_checker.py --input "siblings 7.xlsx" --log "siblings 7 check.log"
+```
+
+The input and output paths must be different. The CLI rejects an attempt to use the input workbook itself as the log filename.
+
+---
+
+## 3. Genetic model
+
+### 3.1 Four grandparent haplotypes
+
+For each autosomal chromosome, a sibling inherits one homolog from each parent. The maternal homolog is composed of chromosome fragments inherited by the mother from her two parents, and the paternal homolog is composed of fragments inherited by the father from his two parents.
+
+For full siblings with the same biological parents, the four grandparent-of-origin assignments can therefore be represented as follows:
+
+| Parental chromosome | Possible assignment |
+|---|---|
+| Maternal | M0 or M1 |
+| Paternal | P0 or P1 |
+
+In the workbook, each of the four assignments is represented by a distinct background color and a distinct base label, normally a grandparent surname.
+
+The checker learns the assignments from the workbook. The following palette was inferred from the original test workbook; these colors and names are **not hard-coded**:
+
+| Side | Grandparent | Fill RGB |
+|---|---|---|
+| Maternal | Billson | `#7030A0` |
+| Maternal | Whalen | `#92D050` |
+| Paternal | Koran | `#0070C0` |
+| Paternal | Schumacher | `#ED7D31` |
+
+The convention used by this implementation is maternal row first, paternal row second, for every sibling.
+
+### 3.2 Phase blocks and recombination
+
+A phase block is a worksheet column representing a chromosome interval bounded by successive candidate recombination points. A sibling retains the same assigned grandparent on a given parental homolog throughout a block.
+
+At an isolated, correctly identified RP:
+
+1. One sibling changes assignment on one parental chromosome.
+2. That sibling's other parental chromosome does not change.
+3. The other siblings' assigned haplotypes remain unchanged at that boundary.
+
+An event may be more complicated if two crossovers fall within the same unresolved interval or several crossovers occur at nearly indistinguishable coordinates. Such cases require review rather than automatic rejection.
+
+A recorded RP is interpreted as belonging to the **right edge of its cell**. Thus, an RP recorded in `H9` describes the transition from phase block H to phase block I, not the transition from G to H.
+
+### 3.3 Pairwise identity states
+
+For two full siblings A and B, let their grandparent-of-origin assignments in a particular block be:
+
+- A = (maternal A, paternal A)
+- B = (maternal B, paternal B)
+
+The number of matching assigned homologs is:
+
+```math
+I(A,B) = \mathbf{1}(M_A=M_B) + \mathbf{1}(P_A=P_B)
+```
+
+Here the indicator is 1 when the two assignments are equal and 0 otherwise.
+
+| Number of matching homologs | Expected state | Interpretation |
+|---:|---|---|
+| 0 | NIR | Neither assigned parental homolog is shared. |
+| 1 | HIR | One assigned parental homolog is shared. |
+| 2 | FIR | Both assigned parental homologs are shared. |
+
+For example:
+
+| Sibling | Maternal | Paternal |
+|---|---|---|
+| A | Billson | Koran |
+| B | Billson | Schumacher |
+| C | Whalen | Schumacher |
+
+The inferred comparison results are A/B = HIR, A/C = NIR, B/C = HIR.
+
+If A alone changes from Koran to Schumacher on the paternal homolog, A/B becomes FIR, A/C becomes HIR, and B/C remains HIR. This provides a useful independent visual test of the proposed RP.
+
+This model concerns **grandparent-of-origin phase**, not general population-level identity by descent. The image layer contains observed comparison calls that can differ from the ideal model due to detection thresholds, missing genotypes, endogamy, or other causes. Consequently, image disagreement is advisory.
+
+For N siblings, there are N × (N − 1) / 2 distinct sibling pairs. The implementation is not restricted to three siblings.
+
+---
+
+## 4. Workbook conventions and automatic recognition
+
+### 4.1 Standard three-sibling layout
+
+The initial test workbook used this layout:
+
+| Worksheet location | Meaning |
+|---|---|
+| Column G | Sibling and pairwise comparison labels |
+| H onward | Adjacent phase blocks |
+| Row 9 | RP markers |
+| Row 10 | Spacer / optional ignore instruction |
+| Rows 11–12 | Diane: maternal, paternal |
+| Row 13 | Spacer |
+| Rows 14–15 | Tom: maternal, paternal |
+| Row 16 | Spacer |
+| Rows 17–18 | Ray: maternal, paternal |
+
+A simplified example:
+
+```text
+               H              I              J
+Row 9          d              t
+Row 11 Diane   Billson        Whalen         Whalen
+Row 12         Schumacher     Schumacher     Schumacher
+Row 14 Tom     Billson        Billson        Billson
+Row 15         Koran          Koran          Schumacher
+Row 17 Ray     Whalen         Whalen         Whalen
+Row 18         Koran          Koran          Koran
+```
+
+Assuming correct fills, this is consistent: Diane changes maternal origin at the H/I boundary, and Tom changes paternal origin at the I/J boundary.
+
+With N siblings, the default first row of sibling i (zero-based) is:
+
+```text
+maternal_row(i) = first_sibling_row + i * stride
+paternal_row(i) = maternal_row(i) + 1
+```
+
+The default stride is 3: two haplotype rows and a spacer row.
+
+The name column may differ from the example. Column I is supported when that is where a particular workbook stores the sibling labels.
+
+### 4.2 Chromosome worksheets
+
+Recognized worksheet names include:
+
+- `Chr1` through `Chr22`
+- `Chromosome 1` through `Chromosome 22`
+- `1` through `22`
+
+Matching is case-insensitive; nonchromosome worksheets, such as notes or GEDCOM summaries, are ignored.
+
+The current implementation explicitly skips recognized X/Y/MT sheets and numeric chromosome sheets 23–25. Their inheritance rules and possible assignment palettes are different. A separate model is needed for X-chromosome checking, including the sexes of the siblings and the source of the X homolog.
+
+Absence of a particular autosomal worksheet is not itself a reported error. Review the number of chromosomes checked in the summary rather than assuming all 22 were present.
+
+### 4.3 Layout discovery
+
+Unless specified on the command line, the program searches the first twelve worksheet columns as possible name columns, and rows 8–220 (limited by the sheet) as possible initial sibling rows.
+
+For each candidate layout it looks for:
+
+- At least two distinct sibling names in the expected row spacing.
+- Populated solid fills in the two assignment rows to the right.
+- Where available, consistent pair labels such as `Diane-Tom` above the RP row.
+- A plausible relationship between the name column, first phase column, RP row, and sibling rows.
+
+The default first phase column is the next column after the name column. The default RP row is two rows above the first sibling's maternal row. Corroboration by pair headings is favored when choosing the layout.
+
+The most frequently detected layout across the workbook is used as a reference. If an individual worksheet cannot be interpreted, the program attempts to use that reference and reports a fallback warning. A conflicting detected set of siblings is reported as an error. This prevents one damaged sheet from silently redefining the sibling set for the entire workbook.
+
+Explicit layout flags are available if the workbook significantly differs from these assumptions.
+
+### 4.4 Determining the phase-block range
+
+For each chromosome, the checker finds the last column with solid fills in at least half of the expected assignment rows (minimum two filled rows). It includes all phase columns between the first and last detected block. It may extend the range to include a partly deleted final block immediately following a nonempty RP marker.
+
+This heuristic avoids treating isolated notes or decorative cells to the right as additional DNA blocks. It assumes that most real blocks have populated assignment rows. A damaged terminal region without enough fill information or a preceding RP may be missed.
+
+### 4.5 Merged cells
+
+A horizontally merged assignment is read as one continuous haplotype. Every column within the merged range uses the top-left cell's value and fill color.
+
+For example, a single `Schumacher` cell merged across H12:J12 represents an unchanged paternal assignment through all three blocks, even when other siblings have recombination points at the boundaries.
+
+A vertical merge spanning assignment rows is reported as an error because it obscures independent haplotypes.
+
+---
+
+## 5. Validation methodology
+
+### 5.1 Learning the grandparent palette
+
+Across the usable autosomal worksheets, the checker counts occurrences of solid fills separately in maternal and paternal assignment rows.
+
+It selects the two most frequently occurring colors for each parental side. These four colors must be distinct.
+
+For each selected color, it determines the most frequently associated normalized base grandparent name. Four distinct names are required. If a selected color has no majority text label, a low-confidence warning is issued. If a usable four-color/four-name palette cannot be inferred, the checker reports an error and stops the assignment-based analysis.
+
+The approach assumes that most existing assignments in the workbook are correct. It does not take a separate externally supplied palette as ground truth.
+
+#### Fill normalization
+
+Solid background fills may be stored in the XLSX as RGB, indexed colors, or Excel theme colors. The checker resolves these to six-digit RGB values, applying a theme tint if present. It compares the resulting background colors rather than Excel style IDs or font colors.
+
+Exact normalized RGB equality is used; similar-looking colors are not automatically considered interchangeable. Conditional formatting, gradients, and other non-solid visual effects are not interpreted.
+
+#### Text normalization
+
+Grandparent names are compared after trimming, case-insensitive normalization, and removal of text starting at the first opening parenthesis.
+
+Thus:
+
+- `Schumacher`
+- `SCHUMACHER`
+- `Schumacher (Johanna)`
+- `Schumacher (Anton, possible source)`
+
+all represent the same base assignment, Schumacher.
+
+A change in a parenthetical note does **not** create a recombination event. A blank label or an unfamiliar base label is still reported, even if a valid fill is present.
+
+The four distinct base labels serve as identifiers; the checker does not establish which real ancestor a label represents.
+
+### 5.2 Validating each assignment cell
+
+For each sibling and parental row in every detected block:
+
+1. Read the effective fill and base text, resolving horizontal merges.
+2. Check that its fill belongs to the inferred palette.
+3. Check that the fill belongs to the maternal or paternal side appropriate for that row.
+4. If the text is one of the four recognized names, verify that it matches the color's inferred name.
+5. If the text is blank or unfamiliar but the color is valid for that side, record a warning and use the color as the phase state.
+6. If the color is missing, unknown, on the wrong side, or in conflict with a known grandparent label, record the finding and treat the state as unknown for downstream comparisons.
+
+An unknown state is deliberately not guessed from the text or neighboring blocks. This avoids cascading false crossover and pairwise conclusions from one corrupted assignment.
+
+### 5.3 Checking adjacent blocks against RPs
+
+For each boundary between consecutive columns, define:
+
+```text
+changed_tracks = all (sibling, side) pairs with different valid
+                 grandparent colors in the two adjacent blocks
+
+actual_siblings = the distinct siblings in changed_tracks
+
+expected_siblings = siblings named in the RP cell
+```
+
+The checker compares these sets:
+
+| Observation | Finding |
+|---|---|
+| A haplotype switches and the RP cell is blank. | `UNMARKED_SWITCH` |
+| A haplotype switches for a sibling not named by the RP. | `RP_WRONG_SIBLING` |
+| A sibling named by the RP has two known, unchanged haplotypes. | `RP_WITHOUT_SWITCH` |
+| More than one known haplotype changes at the boundary. | `MULTIPLE_SWITCHES` |
+| The RP explicitly names more than one sibling. | `MULTIPLE_RP_NAMES` |
+| An RP does not resolve to a valid, unique sibling. | `INVALID_RP` |
+
+A boundary involving an unknown assignment is counted as incomplete. The checker can still report an observed unmarked switch in another valid haplotype, but it does not conclude that an RP is unnecessary when the named sibling's relevant assignment is unknown.
+
+The RP parser accepts a full sibling name, a first name, or an unambiguous first initial, ignoring case. Multiple labels can be separated by spaces, commas, slashes, semicolons, ampersands, or plus signs. An initial shared by two sibling names is ambiguous; a unique name must be used instead. An unparseable label is an error, and further RP comparisons at that boundary are skipped.
+
+A final block with a nonempty RP (and no following block) is flagged; recognizable RP labels beyond the detected range also receive warnings.
+
+#### Example: an incorrect RP
+
+Consider the following boundary:
+
+```text
+                    H              I
+RP                  d
+Tom paternal        Koran          Schumacher
+Ray paternal        Schumacher     Koran
+Diane maternal      Billson        Billson
+Diane paternal      Schumacher     Schumacher
+```
+
+The checker can report:
+
+```text
+ERROR   RP_WRONG_SIBLING  Chr1 H9 -> I9: RP='d'; observed switch(es):
+         Tom paternal (H15 -> I15), Ray paternal (H18 -> I18).
+WARNING RP_WITHOUT_SWITCH Chr1 H9 -> I9: RP names Diane, but neither
+         assigned haplotype changes.
+WARNING MULTIPLE_SWITCHES Chr1 H9 -> I9: 2 switches at one boundary.
+```
+
+The correct repair is not established by these messages alone. The RP could be wrong, the assignments could be wrong, or closely spaced events could have been collapsed into a single boundary.
+
+### 5.4 Intentionally ignored boundaries
+
+The exact case-insensitive instruction `ignore` or `ignore>` is recognized in the RP row **or the row immediately below it**, in the column on the left of the boundary.
+
+Such a boundary is excluded from RP-switch checking and counted in the `ignored` statistic. Assignment and independent image-based checks remain enabled for these blocks. This is useful for documented, unresolved exceptions without suppressing an entire chromosome.
+
+---
+
+## 6. Independent check against the comparison graphics
+
+### 6.1 Reason for using the embedded graphics
+
+A worksheet may contain a perfectly consistent sequence of colored cells and RP labels that nevertheless disagrees with the underlying DNA comparison. Merely checking that the RP labels agree with the edited cells cannot catch all such mistakes.
+
+Visual Phaser's embedded pairwise comparison graphics provide an additional source of evidence. The checker examines the lower segment-summary bar, not the detailed SNP-level plot, cousin-match overlays, or the raw genotype data.
+
+### 6.2 Pairwise bar color definitions
+
+The current implementation recognizes exact RGB values in that lower bar:
+
+| Color | RGB | Meaning in the checker |
+|---|---|---|
+| Black | `#000000` | NIR / no accepted plotted segment |
+| Blue | `#0000FF` | HIR |
+| Orange | `#FFA500` | FIR |
+
+These are **comparison bar colors**, distinct from the four grandparent assignment colors. Other colors are treated as unclassified pixels.
+
+Black is particularly important: the absence of a plotted accepted segment is not necessarily proof of true non-identity. A minimum segment length, minimum SNP count, missing data, or a plotting decision can produce a black interval even where a true shared haplotype is present.
+
+### 6.3 Identifying and aligning graphics
+
+The checker:
+
+1. Identifies pair headings in the name column above the RP row.
+2. Associates an embedded image with the pair heading on its anchor row.
+3. Reads the anchor position and width from the worksheet drawing metadata.
+4. Converts Excel column widths to approximate display pixels, using a configurable digit width (default 7 pixels per width unit). Hidden columns contribute zero width.
+5. Converts the displayed phase-block boundaries to coordinates in the source image.
+
+Let the left edge of the phase area be zero. For a graphic with origin offset o, displayed width D, and source image width W, the image pixel corresponding to a phase boundary at display position x is:
+
+```math
+x_{\mathrm{image}} = \frac{(x-o)W}{D}
+```
+
+The checker rejects an image alignment if:
+
+- The displayed width is nonpositive;
+- The origin differs from the phase-area start by more than the larger of 10 pixels or 2% of the estimated phase-area width;
+- The graphic's right edge differs from the phase-area end by more than the larger of 10 pixels or 5% of the phase-area width.
+
+The width conversion is approximate. Rescaling, changes to the workbook's font, layout, or image anchors, or Excel/LibreOffice differences can cause a graphic to fail these checks or, in rare cases, appear aligned while still being inaccurate.
+
+### 6.4 Per-block image scoring
+
+The following numerical thresholds are implemented in the initial release. They are engineering heuristics, **not validated statistical confidence limits**.
+
+| Parameter | Value |
+|---|---:|
+| Minimum readable image size | 30 × 10 pixels |
+| Scan-line position | 85% of image height, measured from the top |
+| Minimum recognized bar-color coverage across scan line | 50% |
+| Interior margin from each phase-block edge | Larger of 2 pixels or 8% of block width |
+| Minimum remaining interior | 8 pixels |
+| Minimum recognized color coverage within block interior | 85% |
+| Dominant state required for ordinary pairwise test | At least 85% of all interior pixels |
+| Secondary state required for mixed-block review | At least 20% of all interior pixels |
+| Minimum substantial contiguous run for mixed-block warning | Larger of 5 pixels or 15% of interior width |
+
+The edge margin avoids scoring tiny plotting artifacts and line transitions directly at an RP. Blocks without complete valid assignments for both siblings, sufficient image resolution, or enough recognizable bar colors are skipped.
+
+If a dominant observed comparison state can be determined, it is compared with the NIR/HIR/FIR state implied by the two assigned haplotypes. A difference produces `PAIRWISE_IBD_MISMATCH`.
+
+The percentage in the finding describes the proportion of the scored interior pixels with that color. It is not the probability that the grandparent assignment is wrong.
+
+### 6.5 Possible hidden recombination points
+
+A block may contain substantial portions of two different comparison states, even though a single pair of colored assignments is supposed to apply throughout the block.
+
+For example, a long HIR-to-FIR transition within a block could indicate a missing RP. The checker flags `MIXED_PAIRWISE_BLOCK` if:
+
+- No state reaches the 85% dominant-state threshold;
+- A second state covers at least 20% of the scored interior;
+- At least two different recognized colors each form a substantial contiguous run satisfying the threshold above.
+
+This final condition helps distinguish sustained segments from scattered pixel noise. It does not establish that the transition is caused by recombination; an accepted-segment cutoff, a plot artifact, or a gap in DNA comparison coverage can also create it.
+
+To investigate, compare the original pairwise bars for the other siblings:
+
+- Pairwise changes involving the same sibling may support a hidden crossover.
+- Pairs not involving the proposed crossover sibling should normally retain their phase state.
+- Isolated disagreements warrant a closer look at the original SNP/segment evidence.
+
+The current image checker reports pair-by-pair discrepancies; it does not automatically solve the complete cross-sibling transition pattern, localize a crossover in genomic coordinates, insert an RP, or repair an assignment.
+
+### 6.6 Graphic availability
+
+The checker uses the first successfully recognized chart for each sibling pair per worksheet. Missing, incompatible, unreadable, or unrecognizable graphics do not become valid genetic evidence. A missing chart coverage notice or specific image warning is produced where applicable.
+
+Openpyxl/Pillow raster support and Visual Phaser's drawing format may vary. The implementation uses openpyxl's internal image list and image byte accessor, so changes to those interfaces could require an update. Use `--no-images` if the workbook's graphics cannot be reliably accessed.
+
+---
+
+## 7. Command-line reference
+
+| Option | Default | Purpose |
+|---|---|---|
+| `--input PATH` | Required | Path of the XLSX workbook. |
+| `--log PATH` | `check_result.log` | UTF-8 diagnostic log; overwritten on each run. |
+| `--no-images` | Off | Disable the graphic-based layer. |
+| `--strict` | Off | Return a failure status on warnings as well as errors. |
+| `--name-column COL` | Auto | Sibling name column, as an Excel letter or 1-based column number. |
+| `--first-segment-column COL` | Name column + 1 | First phase-block column. |
+| `--rp-row ROW` | First sibling row − 2 | Recombination-marker row. |
+| `--first-sibling-row ROW` | Auto | First sibling's maternal assignment row. |
+| `--siblings N` | Auto | Expected number of siblings (at least two are needed for discovery). |
+| `--stride N` | 3 | Number of rows per sibling, including the two haplotype rows. Must be at least 2. |
+| `--digit-width FLOAT` | 7.0 | Approximate display pixels per Excel column-width unit, used for graphic alignment. |
+| `-h`, `--help` | — | Show usage. |
+
+Rows and columns use Excel's one-based numbering. Supplying an explicit layout still requires recognizable sibling names and usable assignment cells; it is not a bypass of workbook validation.
+
+Example for the tested layout:
+
+```cmd
+python visual_phasing_checker.py --input "siblings 6.xlsx" --name-column G --first-segment-column H --rp-row 9 --first-sibling-row 11 --siblings 3
+```
+
+Example for a workbook with names in I and the phase area beginning J:
+
+```cmd
+python visual_phasing_checker.py --input "other workbook.xlsx" --name-column I --first-segment-column J --rp-row 9 --first-sibling-row 11 --siblings 3
+```
+
+### Exit status
+
+| Exit code | Meaning |
+|---:|---|
+| 0 | Completed with no errors. Warnings may still exist unless `--strict` is enabled. |
+| 1 | One or more validation errors; or warnings when `--strict` is enabled. |
+| 2 | CLI/input/processing failure or log-write failure. |
+
+In Windows Command Prompt, inspect the exit status with:
+
+```cmd
+echo %ERRORLEVEL%
+```
+
+In PowerShell, use:
+
+```powershell
+$LASTEXITCODE
+```
+
+Information-only notices do not count as errors or warnings. Exit code 0 is not proof that every assignment is genetically correct or that every sheet or graphic was checked. Review coverage statistics as well as the exit code.
+
+---
+
+## 8. Diagnostic report
+
+### 8.1 Report structure
+
+The output contains:
+
+1. Workbook path and analysis mode (including graphics enabled/disabled).
+2. Detected reference layout and sibling rows.
+3. Inferred four-color grandparent palette.
+4. Per-chromosome coverage and finding counts.
+5. Individual findings, including severity, short diagnostic code, worksheet, cell or boundary, and explanation.
+6. Aggregate error and warning counts and an overall result.
+
+A normal scan produces a line like:
+
+```text
+Chr1: blocks=20, boundaries=19, ignored=0, incomplete=0,
+      pairwise image checks=59, mixed=1, errors=1, warnings=7
+```
+
+| Statistic | Interpretation |
+|---|---|
+| blocks | Number of detected phase columns. |
+| boundaries | Number of adjacent-block boundaries considered for RP checks, excluding ignored boundaries. |
+| ignored | Number of boundaries skipped due to an ignore instruction. |
+| incomplete | Number of considered boundaries containing one or more unknown assignments. Included in the boundary count. |
+| pairwise image checks | Number of sibling-pair/block comparisons with scorable dominant image states. |
+| mixed | Number of scored interiors meeting the mixed-state frequency condition, before applying the contiguous-run requirement for a warning. |
+| errors / warnings | Number of reported findings of that severity on the sheet. |
+
+For a chromosome containing B phase blocks and N siblings, there are B − 1 possible inter-block boundaries and at most B × N × (N − 1) / 2 dominant-state pairwise block tests. The actual count can be smaller due to excluded or unavailable evidence.
+
+Workbook-level findings, such as an ambiguous palette, can appear in the aggregate totals without belonging to an individual chromosome.
+
+### 8.2 Severity
+
+- **ERROR:** Definite violation of the implemented representation/layout/RP rules, or inability to establish the required model. This does not necessarily identify which specific cell should be repaired.
+- **WARNING:** Suspicious or incomplete evidence, a noncanonical annotation, a possible coincident/hidden crossover, or a graphic-based inconsistency that needs review.
+- **INFO:** An analysis limitation or intentional exclusion.
+
+### 8.3 Diagnostic codes
+
+All diagnostic codes in the initial implementation are listed below.
+
+#### Workbook structure and inferred palette
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `NO_AUTOSOMES` | ERROR | No usable autosomal worksheets with detected phase blocks. |
+| `LAYOUT_NOT_FOUND` | ERROR | No usable reference layout could be established. |
+| `LAYOUT_FALLBACK` | WARNING | A damaged or incomplete sheet uses the workbook reference layout. |
+| `SIBLING_SET_MISMATCH` | ERROR | Detected names differ from the workbook's reference sibling set. |
+| `SIBLING_LABEL_MISMATCH` | ERROR | A name cell does not contain the expected sibling. |
+| `NO_PHASE_BLOCKS` | ERROR | No populated phase columns could be identified on the sheet. |
+| `PALETTE_AMBIGUOUS` | ERROR | Four distinct colors and four distinct base names cannot be learned. |
+| `PALETTE_LOW_CONFIDENCE` | WARNING | The most frequent label for a selected color is not a majority. |
+| `NON_AUTOSOME_SKIPPED` | INFO | X, Y, MT, or a recognized numeric nonautosomal sheet is excluded. |
+
+#### Grandparent assignments
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `VERTICAL_PHASE_MERGE` | ERROR | Merged rows obscure independent haplotypes. |
+| `MISSING_FILL` | ERROR or WARNING | No recognizable solid fill; an error if a known grandparent name is present, otherwise a warning. |
+| `UNKNOWN_FILL` | ERROR or WARNING | Solid color not part of the inferred palette; an error if a known grandparent name is present, otherwise a warning. |
+| `WRONG_PARENTAL_SIDE` | ERROR | A maternal fill appears on a paternal row or vice versa. |
+| `COLOR_TEXT_MISMATCH` | ERROR | Color and text specify different known grandparents. |
+| `MISSING_GP_TEXT` | WARNING | Valid color, but no base label; color is used. |
+| `UNRECOGNIZED_GP_TEXT` | WARNING | Valid color with unfamiliar base text; color is used. |
+
+#### Recombination boundaries
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `INVALID_RP` | ERROR | The RP label cannot resolve unambiguously to the sibling set. |
+| `UNMARKED_SWITCH` | ERROR | Known haplotype changes at an unmarked boundary. |
+| `RP_WRONG_SIBLING` | ERROR | A sibling changes but is not named by the recorded RP. |
+| `RP_WITHOUT_SWITCH` | WARNING | A named sibling has no change in either known haplotype. |
+| `MULTIPLE_SWITCHES` | WARNING | More than one known haplotype changes at the boundary. |
+| `MULTIPLE_RP_NAMES` | WARNING | A marker explicitly names multiple siblings. |
+| `TERMINAL_RP` | WARNING | Final phase block has a nonignored RP but no next block. |
+| `RP_OUTSIDE_BLOCKS` | WARNING | Recognizable RP appears to the right of the detected phase region. |
+
+#### Independent pairwise graphics
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `PAIRWISE_IBD_MISMATCH` | WARNING | Phase-implied and dominant graphic comparison states disagree. |
+| `MIXED_PAIRWISE_BLOCK` | WARNING | Two substantial comparison states occur within one phase block. |
+| `IMAGE_ALIGNMENT` | WARNING | Graphic anchor/width does not match the estimated phase area. |
+| `IMAGE_UNREADABLE` | WARNING | Image bytes could not be decoded. |
+| `IMAGE_PALETTE` | WARNING | The expected comparison bar colors do not sufficiently cover the scan line. |
+| `IMAGE_NOT_CHECKED` | INFO | A sibling pair lacks a successfully recognized pairwise chart. |
+
+A single underlying problem can generate several findings. For example, a wrong RP label may also cause a missing-switch warning for the named sibling. The number of messages is not the number of independent biological errors.
+
+---
+
+## 9. Python integration
+
+### 9.1 Public entry point
+
+The checker is also an importable module. Importing it does not execute the CLI.
+
+```python
+from visual_phasing_checker import check_workbook
+
+result = check_workbook(
+    "siblings 6.xlsx",
+    check_images=True,
+)
+
+print("Errors:", result.errors)
+print("Warnings:", result.warnings)
+
+for issue in result.issues:
+    print(issue.line())
+```
+
+The function returns a `CheckResult`. It neither writes the log nor prints its own report. Exceptions encountered during input or processing propagate to the calling program; the CLI catches them and produces a failure message.
+
+The public function signature is:
+
+```python
+def check_workbook(
+    path,
+    *,
+    name_col=None,
+    first_col=None,
+    rp_row=None,
+    first_sibling_row=None,
+    siblings=None,
+    stride=3,
+    check_images=True,
+    digit_width=7.0,
+):
+    ...
+```
+
+Unlike the command-line column arguments, the Python API expects numeric, one-based column indices when an override is supplied.
+
+### 9.2 Structured results
+
+`CheckResult` provides:
+
+- `issues`: list of structured `Issue` records.
+- `stats`: list of `SheetStats` records for examined chromosomes.
+- `notes`: report header, layout and palette information.
+- `errors`, `warnings`: aggregate counts.
+- `lines()`: iterator yielding the formatted report, without trailing line terminators.
+
+An `Issue` has the following fields:
+
+```python
+level       # "ERROR", "WARNING", or "INFO"
+code        # stable short diagnostic category
+sheet       # worksheet name, or empty for workbook-level issues
+location    # cell address, range, boundary, or empty
+message     # explanatory text
+```
+
+For example, extract only RP labeling errors:
+
+```python
+for issue in result.issues:
+    if issue.code in {"RP_WRONG_SIBLING", "UNMARKED_SWITCH"}:
+        print(issue.sheet, issue.location, issue.message)
+```
+
+Or write a report from the calling application:
+
+```python
+from pathlib import Path
+
+Path("phase_check.log").write_text(
+    "\n".join(result.lines()) + "\n",
+    encoding="utf-8",
+)
+```
+
+An application could eventually use these fields to highlight problem locations, group findings by chromosome, provide a review list, or block final workbook export. Such GUI integration is not included in this standalone implementation.
+
+### 9.3 Internal implementation map
+
+The module is intentionally self-contained.
+
+| Component | Responsibility |
+|---|---|
+| `Layout`, `Layout.tracks` | Define name column, RP row, first phase block, sibling names and paired rows. |
+| `SheetView` | Resolve merged cell values and styles with an in-memory cache. |
+| `theme_colors()`, `fill_rgb()` | Decode workbook color representations into normalized solid RGB fills. |
+| `gp_name()`, `sibling_key()` | Normalize grandparent and sibling label strings. |
+| `find_pairs()`, `infer_layout()` | Detect pair headings and candidate sibling row layouts. |
+| `block_end()` | Determine the final populated phase column. |
+| `Palette`, `infer_palette()` | Learn the color-to-name and color-to-parental-side mappings. |
+| `validate_assignments()` | Populate known or unknown per-track states and flag invalid cells. |
+| `parse_rp()`, `check_boundaries()` | Interpret RP labels and identify incompatible adjacent-block changes. |
+| `expected_ibd()` | Compute the expected 0/1/2 identical-haplotype state for a sibling pair. |
+| `column_pixels()`, `check_pair_images()` | Align comparison graphics and score their lower bars. |
+| `Issue`, `SheetStats`, `CheckResult` | Store and format diagnostic information. |
+| `check_workbook()` | Coordinate the complete analysis and close the workbook. |
+| `main()` | Parse CLI arguments, print and write results, return exit status. |
+
+### 9.4 Processing sequence
+
+```text
+Existing XLSX workbook
+       |
+       v
+Load sheets, styles, merges, drawings
+       |
+       v
+Identify autosomes and sibling layouts
+       |
+       v
+Infer workbook-wide grandparent palette
+       |
+       v
+For each usable chromosome:
+  1. Validate assignment cells
+  2. Check adjacent blocks against RP markers
+  3. Compare assigned pairwise states with graphics (optional)
+       |
+       v
+Structured CheckResult
+       |
+       +----> Calling Python application
+       |
+       +----> CLI console and UTF-8 log
+```
+
+Loading is deliberately performed in normal openpyxl mode, rather than streaming read-only mode, so that styles, merges, and drawings are available. The **application behavior is read-only**: no workbook save or style modifications are performed. Formula cells are read as cached values (`data_only=True`), not recalculated.
+
+---
+
+## 10. Initial validation results
+
+The initial checker was run against the supplied workbook `siblings 6(1).xlsx`. The attached report from that run is the companion `check_result.log`.
+
+### 10.1 Coverage
+
+| Metric | Count |
+|---|---:|
+| Autosomal chromosomes checked | 22 |
+| Phase blocks | 257 |
+| Potential neighboring-block boundaries | 235 |
+| Boundaries checked (including incomplete comparisons) | 232 |
+| Explicitly ignored boundaries | 3 |
+| Incomplete boundaries | 1 |
+| Dominant-state pairwise graphic tests | 739 |
+| Interiors meeting the mixed-state frequency condition | 11 |
+| Error findings | 5 |
+| Warning findings | 51 |
+| Information notices | 2 |
+
+For three siblings and 257 blocks, the theoretical maximum number of dominant pairwise image tests is 771. The observed 739 tests reflect the exclusion of uncertain, unavailable, and mixed/non-dominant interiors. Of the eleven interiors that met the mixed-state frequency condition, eight also met the contiguous-run requirement and generated mixed-block warnings.
+
+### 10.2 Error findings
+
+| Chromosome | Location | Finding |
+|---|---|---|
+| Chr1 | H9 → I9 | RP names Diane; Tom paternal and Ray paternal assignments change. |
+| Chr5 | U9 → V9 | RP names Tom; both Diane maternal and Tom maternal assignments change. |
+| Chr11 | H9 → I9 | RP names Diane; Tom maternal and Ray maternal assignments change. |
+| Chr16 | Q15 | Tom's paternal assignment uses the maternal Billson fill `#7030A0`. |
+| Chr19 | M9 → N9 | RP names Diane; Tom maternal assignment changes. |
+
+These are direct violations of the workbook rules; the checker does not determine whether each RP or the associated segment assignments contain the original error.
+
+### 10.3 Warning breakdown
+
+| Warning | Count |
+|---|---:|
+| `PAIRWISE_IBD_MISMATCH` | 30 |
+| `MIXED_PAIRWISE_BLOCK` | 8 |
+| `RP_WITHOUT_SWITCH` | 6 |
+| `MULTIPLE_SWITCHES` | 3 |
+| `UNRECOGNIZED_GP_TEXT` | 3 |
+| `MISSING_GP_TEXT` | 1 |
+| **Total** | **51** |
+
+One pairwise comparison was unavailable or unscorable on Chr15 (Diane/Ray); Chr23 was intentionally skipped. These are information notices rather than additional warnings.
+
+### 10.4 Additional implementation tests
+
+The initial release was also tested with synthetic workbooks, including a four-sibling layout with names in column I. The test cases covered:
+
+- A consistent worksheet with properly assigned RPs;
+- Grandparent labels with ignored parenthetical annotations;
+- Horizontal merged assignments;
+- A missing RP;
+- A wrongly assigned RP;
+- Multiple changes at one boundary;
+- A grandparent assigned to the wrong parental side;
+- Mismatched recognized name and fill;
+- A deliberately ignored boundary;
+- An invalid RP label.
+
+Synthetic testing verified that the checker recognizes intentional inconsistencies. It did not establish the biological sensitivity or specificity of the graphic-based heuristics.
+
+The source workbook's SHA-256 hash was checked before and after the original run and was unchanged. Console and log output were also compared. The initial CLI returned status 1, as expected given the validation errors.
+
+---
+
+## 11. Recommended investigation workflow
+
+1. Make a working copy of the workbook before editing it.
+2. Run the checker with `--no-images` to isolate structural and RP issues.
+3. Review the inferred layout and palette first. Resolve a wrong layout or ambiguous palette before acting on downstream findings.
+4. Address assignment inconsistencies such as wrong parental side or recognized label/fill disagreement.
+5. Investigate RP errors by comparing adjacent phase columns and all relevant pairwise sibling plots.
+6. Review `RP_WITHOUT_SWITCH` and `MULTIPLE_SWITCHES` warnings; distinguish a transcription or copy/paste mistake from a genuine unresolved close crossover.
+7. Run with the image layer enabled. Investigate strong pairwise disagreements and substantial mixed-block transitions using the original comparison segments, SNP evidence, and cousin triangulations as available.
+8. Correct the workbook manually only when the evidence justifies a change. Add an explicit ignore instruction to a boundary only when the unresolved exception is intentionally documented.
+9. Save the next workbook revision and repeat the analysis. Preserve the separate log for auditability.
+
+The goal is not necessarily zero warnings. A documented ambiguous region is preferable to a speculative change made solely to satisfy an automated check.
+
+---
+
+## 12. Current limitations and future work
+
+### What the checker can establish
+
+- Whether the visible assignments and RP markers agree under the specified autosomal phasing rules.
+- Whether a stored fill and known grandparent label agree with the learned palette.
+- Whether an assignment is on the correct declared parental side.
+- Whether available pairwise graphics contain a strong contradiction or a possible unrepresented transition.
+
+### What it cannot establish
+
+- The correctness of the original genotype calls, SNP-level segment processing, or the exact physical position of a recombination.
+- Whether the grandparent names themselves are genealogically correct. A systematic swap of two grandparent labels and colors can remain internally consistent.
+- Whether two siblings sharing the same inferred grandparent-origin state genuinely share every SNP in that chromosome interval.
+- All segment contradictions, especially with short blocks, inaccessible images, missing assignments, or a systematically mislabeled palette.
+- Whether a graphic mismatch represents a genuine biological event rather than a segment cutoff, image alignment issue, endogamous sharing, genotype error, or other upstream artifact.
+- Biological correctness for half siblings, mixed-parent groups, X/Y/MT, nonstandard pedigree relationships, or atypical chromosome inheritance.
+- That all 22 autosomal sheets are present. The report only counts sheets it examined.
+- Actual rendered conditional formatting, non-solid fills, or all possible Excel/LibreOffice drawing variations.
+
+Because the workbook itself supplies the baseline palette and layout, this is a consistency check rather than an independent ground-truth reconstruction.
+
+### Potential future enhancements
+
+The following are not implemented in the initial release:
+
+1. A user-supplied authoritative palette and a per-workbook configuration file.
+2. Automatic reporting of missing autosomal sheets or unusually truncated phase regions.
+3. A sex-aware X-chromosome analyzer.
+4. Direct comparison with exported numeric IBD segments and raw SNP-level information, rather than raster images.
+5. Conversion of mixed graphical transitions to Build 37 physical/genetic coordinates using appropriately calibrated mappings.
+6. A multi-sibling transition solver that uses all pairwise observations to propose missing RP candidates, including event confidence and alternative solutions.
+7. Use of cousin-segment and triangulation evidence to validate absolute grandparent identity.
+8. Unit-test fixtures for additional image formats, themes, and workbooks saved by Excel 2010 and LibreOffice.
+9. JSON/CSV reports, persistent review decisions and regression comparison of successive workbook revisions.
+10. Optional, explicitly authorized repair suggestions or edits, with a separate output workbook and a detailed change audit.
+
+---
+
+## 13. Summary
+
+The standalone checker formalizes three complementary sources of consistency evidence:
+
+1. **Assignment consistency:** each sibling's inherited maternal and paternal haplotypes must have the appropriate, consistently named grandparent color.
+2. **Boundary consistency:** changes in those haplotypes must agree with the sibling names recorded at recombination points.
+3. **Independent comparison consistency:** the observed pairwise chromosome graphics should be compatible with the phase implied by the assignments.
+
+The first two layers report rule violations; the third layer provides additional advisory evidence for further investigation. Together, they give a repeatable method for checking a hand-edited Visual Phaser workbook without destroying the original evidence or introducing speculative automatic repairs.
