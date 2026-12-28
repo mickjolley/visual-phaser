@@ -15,6 +15,7 @@ import json
 import wx
 from VP_Config_Resources import FIELD_DEFINITIONS
 from vp_process_control import stop_process_tree
+from vp_run_log import RunLog
 
 
 TOOLTIPS = {
@@ -1273,12 +1274,16 @@ class VPConfigBoaFrame(wx.Frame):
             self.closeButton.Enable(True)
             self._set_status('Could not stop run: ' + error)
             self.programOutputText.AppendText('\n[Stop error] ' + error + '\n')
+            if getattr(process, 'vp_output_log', None):
+                process.vp_output_log.write('\n[Stop error] ' + error + '\n')
             return
         self._run_process = None
         self.runButton.Enable(True)
         self.closeButton.Enable(False)
         self._set_status('Run stopped')
         self.programOutputText.AppendText('\n[VP_STOPPED] Run and worker processes stopped.\n')
+        if getattr(process, 'vp_output_log', None):
+            process.vp_output_log.write('\n[VP_STOPPED] Run and worker processes stopped.\n')
 
     def _finish_run(self, process, script_name, return_code, input_errors,
                     config_errors, aborted, stream_error=None):
@@ -1293,6 +1298,8 @@ class VPConfigBoaFrame(wx.Frame):
         self._set_status('Finished %s (exit code %s)' % (script_name, return_code))
         if stream_error:
             self.programOutputText.AppendText('\n[Output stream error] %s\n' % stream_error)
+            if getattr(process, 'vp_output_log', None):
+                process.vp_output_log.write('\n[Output stream error] %s\n' % stream_error)
         if aborted:
             self._set_status('Run aborted; existing workbook kept')
         elif config_errors:
@@ -1346,6 +1353,8 @@ class VPConfigBoaFrame(wx.Frame):
                     continue
                 if '[VP_RUN_ABORTED]' in line:
                     aborted = True
+                if getattr(process, 'vp_output_log', None):
+                    process.vp_output_log.write(line)
                 wx.CallAfter(self.programOutputText.AppendText, line)
                 if '[VP_INPUT_ERROR]' in line:
                               input_errors.append(line.strip())
@@ -1413,10 +1422,19 @@ class VPConfigBoaFrame(wx.Frame):
                   'Run In Progress', wx.OK | wx.ICON_INFORMATION)
             return
 
+        run_log = None
         try:
             self.programOutputText.SetValue('')
-            self.programOutputText.AppendText('Starting %s...\n\n' %
-                  os.path.basename(target_script))
+            workbook_path = os.path.join(self.workingDirText.GetValue(),
+                                        self.excelFileNameText.GetValue() + '.xlsx')
+            if not os.path.isabs(workbook_path):
+                workbook_path = os.path.join(script_dir, workbook_path)
+            run_log = RunLog(workbook_path, lambda message: wx.CallAfter(
+                  self.programOutputText.AppendText, message))
+            starting = 'Starting %s...\nLog: %s\n\n' % (
+                  os.path.basename(target_script), run_log.path)
+            run_log.write(starting)
+            self.programOutputText.AppendText(starting)
             popen_kwargs = {
                 'cwd': script_dir,
                 'stdin': subprocess.PIPE,
@@ -1430,6 +1448,7 @@ class VPConfigBoaFrame(wx.Frame):
             else:
                 popen_kwargs['start_new_session'] = True
             env = os.environ.copy()
+            env['PYTHONUNBUFFERED'] = '1'
             env['VP_GUI_RUN'] = '1'
             if runtime_config_path and os.path.exists(runtime_config_path):
                 env['VP_CONFIG_PATH'] = runtime_config_path
@@ -1437,6 +1456,7 @@ class VPConfigBoaFrame(wx.Frame):
             self._run_process = subprocess.Popen(
                   launch_cmd,
                   **popen_kwargs)
+            self._run_process.vp_output_log = run_log
             self.runButton.Enable(False)
             self.closeButton.Enable(True)
             output_thread = threading.Thread(target=self._stream_process_output,
@@ -1445,6 +1465,10 @@ class VPConfigBoaFrame(wx.Frame):
             output_thread.start()
             self._set_status('Running %s' % os.path.basename(target_script))
         except Exception as error:
+            message = '\n[Run error] Error launching script: %s\n' % error
+            if run_log is not None:
+                run_log.write(message)
+            self.programOutputText.AppendText(message)
             wx.MessageBox('Error launching script: %s' % error,
                   'Run Error', wx.OK | wx.ICON_ERROR)
             self._set_status('Run failed: %s' % error)

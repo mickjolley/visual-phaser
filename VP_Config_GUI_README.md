@@ -94,6 +94,7 @@ python VP_Config_GUI.py path/to/VP_configV1.py
      available again after cancellation finishes. Use File > Exit to close.
    - The app switches to the Paths tab and streams STDIO into Program output
    - Use the Program output "Clear" button to clear the output box
+   - Each run continuously saves Program Output (including errors) beside the workbook as `<EXCEL_FILE_NAME>_YYYYMMDD_HHMMSS_microseconds.log`. The log path appears at the start of Program Output. Clearing the output box leaves the log intact; failed and stopped runs keep their logs too.
 
 ### Visual_Phaser Version Selection
 
