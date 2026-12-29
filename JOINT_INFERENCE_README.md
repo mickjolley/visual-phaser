@@ -181,3 +181,11 @@ Normal runs write final paths to `chromosome_inferences` and pixel checks to
 they are no longer the final RP selection in improved mode. `AUTO_REC_PNTS`
 and `AUTO_RP_ASSIGN` retain their normal roles. X uses the legacy selector;
 cousin appends keep the saved reference layout and existing cousin analysis.
+
+## Optional map-weighted transition prior
+
+The existing chromosome-wide decoder now supports an opt-in local,
+sex-specific Bhérer transition objective, as well as a sex-average
+control and the original fixed-cost mode. See
+[BHERER_INFERENCE_README.md](BHERER_INFERENCE_README.md) for configuration,
+map sources, calibration assumptions, uncertainty windows, audits and tests.

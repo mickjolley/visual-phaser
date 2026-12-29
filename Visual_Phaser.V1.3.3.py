@@ -903,15 +903,18 @@ def thread_chromosome(chrom, match_pairs, individuals, files_path, map_positions
                 # the final RP positions and sibling assignments.
                 from vp_rp_pipeline import chromosome_genotypes, infer_rp_path, inferred_rp_labels
                 raw_genotypes, duplicate_loci = chromosome_genotypes(worker_dna_cache, siblings, chrom)
+                from vp_rp_priors import transition_prior_from_config
                 chromosome_inference = infer_rp_path(joint_interval_audit['intervals'],
                     rp_decisions, siblings, raw_genotypes, map_positions, map_cms,
-                    config_params['FIR_SNP_MIN'], fir_cutoff, config_params['MM_DIST'])
+                    config_params['FIR_SNP_MIN'], fir_cutoff, config_params['MM_DIST'],
+                    chromosome=chrom, transition_prior=transition_prior_from_config(config_params))
                 chromosome_inference['masked_duplicate_loci'] = duplicate_loci
                 selected = sorted({event['position_bp'] for event in chromosome_inference['events']})
                 labels, rp_label_decisions = inferred_rp_labels(chromosome_inference,
                     config_params['AUTO_RP_ASSIGN'])
                 print(f"[VP_RP_INFERENCE] Chr{chrom}: {len(selected)} final RPs; "
                       f"{chromosome_inference['search']} chromosome-wide search; "
+                      f"{chromosome_inference['transition_prior_model']['mode']} transition costs; "
                       f"{len(chromosome_inference['uncertain_transition_reviews'])} midpoint reviews; "
                       f"{sum(not r['hard_anchor'] for r in chromosome_inference['fir_evidence_reviews'])} sparse repair-dependent FIR reviews", flush=True)
             else:
@@ -1149,6 +1152,16 @@ if __name__ == "__main__":
     if RP_SET_RULES == 'improved' and AUTO_REC_PNTS and not COUSINS and (len(SIBLINGS) < 3 or len(set(SIBLINGS)) != len(SIBLINGS)):
         print('[VP_CONFIG_ERROR] Improved RP rules require at least three distinct full siblings. Select legacy for two siblings.', flush=True)
         sys.exit(2)
+    from vp_rp_priors import transition_prior_from_config
+    try:
+        transition_prior = transition_prior_from_config(_cfg)
+        if RP_SET_RULES == 'improved' and AUTO_REC_PNTS and not COUSINS and (
+                not CHROMOSOMES or any(int(c) in range(1, 23) for c in CHROMOSOMES)):
+            transition_prior.load()
+            print(f'[VP_RP] Transition mode: {transition_prior.mode}', flush=True)
+    except (OSError, ValueError, KeyError, RuntimeError) as error:
+        print('[VP_CONFIG_ERROR] '+str(error), flush=True)
+        sys.exit(2)
     FILES_PATH, WORKING_DIRECTORY, MAP_PATH = map(os.path.normpath, [FILES_PATH, WORKING_DIRECTORY, MAP_PATH])
     wdir = WORKING_DIRECTORY + "/"
 
@@ -1252,6 +1265,11 @@ if __name__ == "__main__":
         'HIR_SNP_MIN': HIR_SNP_MIN, 'FIR_SNP_MIN': FIR_SNP_MIN, 'MM_DIST': MM_DIST, 'NO_CALL': NO_CALL,
         'UNKNOWN_SNPS': UNKNOWN_SNPS,
         'RP_SET_RULES': RP_SET_RULES,
+        'RP_TRANSITION_MODE': transition_prior.mode,
+        'RP_BHERER_MAP_PATH': transition_prior.archive_path,
+        'RP_MAP_REFERENCE_CM': transition_prior.reference_cm,
+        'RP_MAP_MIN_CM': transition_prior.minimum_cm,
+        'RP_MAP_STRENGTH': transition_prior.strength,
         'REPAIR_FILES': REPAIR_FILES, 'MERGE_FILES': MERGE_FILES, 'RESOLUTION': RESOLUTION, 'SCALE_ON': SCALE_ON,
         'CHROM_TRUE_SIZE': CHROM_TRUE_SIZE, 'LINEAR_CHROMOSOME': LINEAR_CHROMOSOME, 'WORKING_DIRECTORY': WORKING_DIRECTORY,
         'AUTO_REC_PNTS': AUTO_REC_PNTS, 'AUTO_RP_ASSIGN': AUTO_RP_ASSIGN, 'ARP_TOLERANCE': ARP_TOLERANCE,

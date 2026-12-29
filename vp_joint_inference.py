@@ -49,15 +49,25 @@ def sharing(codes, count, pairs):
                      + (p[:, a] == p[:, b]).astype(np.int8) for a, b in pairs]).T
 
 
-def crossover_distances(left_codes, right_codes, count):
-    """Minimize over each parent's arbitrary homolog orientation."""
+def parent_crossover_distances(left_codes, right_codes, count):
+    """Most probable labelled flip patterns after homolog relabeling.
+
+    Under Haldane r <= 1/2, the smaller of a pattern and its full complement
+    has the larger probability. A tie is still reported by the decoder.
+    """
     lm, lp = inheritance_bits(left_codes, count)
     rm, rp = inheritance_bits(right_codes, count)
-    result = np.zeros((len(lm), len(rm)), dtype=float)
+    distances = []
     for left, right in ((lm, rm), (lp, rp)):
         distance = np.count_nonzero(left[:, None] != right[None, :], axis=2)
-        result += np.minimum(distance, count-distance)
-    return result
+        distances.append(np.minimum(distance, count-distance).astype(float))
+    return distances
+
+
+def crossover_distances(left_codes, right_codes, count):
+    """Minimize over each parent's arbitrary homolog orientation."""
+    m, p = parent_crossover_distances(left_codes, right_codes, count)
+    return m+p
 
 
 def _exact_codes(count):
@@ -211,7 +221,7 @@ def _anchor_code(values, pairs, count):
 
 def infer_chromosome(intervals, siblings, candidate_positions=None, genotypes=None,
                      costs=None, beam_width=64, anchor_consistent=True,
-                     anchor_nir=True) -> dict[str, Any]:
+                     anchor_nir=True, transition_priors=None) -> dict[str, Any]:
     """Decode one coherent path using evidence from the entire chromosome.
 
     Exact Viterbi search is used for 2--6 siblings. Larger families use a bounded
@@ -223,6 +233,10 @@ def infer_chromosome(intervals, siblings, candidate_positions=None, genotypes=No
     cannot recover a genuine crossover outside that grid. Genotypes are a
     (sorted positions, dosage matrix) tuple, with 0/1/2 calls and 3 missing.
     Parents are anonymous: parent1/parent2 do not identify mother or father.
+    Optional transition_priors map each candidate bp to a record with two
+    nonnegative per-parent switch multipliers. The same edge cost is used
+    in forward, backward and equal-cost alternative passes. Map-oriented
+    axes remain hypotheses, not pedigree assignments.
     """
     siblings = list(siblings)
     _validate_intervals(intervals, siblings)
@@ -253,6 +267,15 @@ def infer_chromosome(intervals, siblings, candidate_positions=None, genotypes=No
     if any(not isinstance(x, (int, np.integer)) or x <= first or x >= last for x in candidates):
         raise ValueError('Candidate coordinates must be integers strictly inside the evidence domain')
     axis = np.array(sorted({first, *map(int, candidates), last}), dtype=np.int64)
+    # A prior is defined per candidate boundary, never per long RP cell.
+    # Reject incomplete/invalid custom priors rather than silently mixing modes.
+    if transition_priors is not None:
+        if set(transition_priors) != set(map(int, axis[1:-1])):
+            raise ValueError('Transition priors must match every candidate boundary')
+        for prior in transition_priors.values():
+            weights = np.asarray(prior['weights'], dtype=float)
+            if weights.shape != (2,) or not np.isfinite(weights).all() or np.any(weights < 0):
+                raise ValueError('Transition priors require two finite nonnegative weights')
     source_starts = np.array([row['start_bp'] for row in intervals])
     source_ends = np.array([row['end_bp'] for row in intervals])
     positions, calls = np.array([], dtype=np.int64), None
@@ -317,8 +340,24 @@ def infer_chromosome(intervals, siblings, candidate_positions=None, genotypes=No
 
     exact = count <= 6
     all_codes = _exact_codes(count) if exact else np.array([0], dtype=np.uint64)
-    exact_edges = (costs.crossover*crossover_distances(all_codes, all_codes, count)
-                   if exact else np.empty((0, 0)))
+    # Reuse the original exact distance matrices; only the per-parent
+    # coefficients change from boundary to boundary. This is compatible
+    # with the canonical (first child fixed) representation for 2–30 kits.
+    exact_distances = (parent_crossover_distances(all_codes, all_codes, count)
+                       if exact else None)
+    fixed_edges = (costs.crossover*(exact_distances[0]+exact_distances[1])
+                   if exact and transition_priors is None else None)
+
+    def edge_costs(index, left_codes, right_codes):
+        """Cost of moving into layer index, also used for backward/tie passes."""
+        if fixed_edges is not None:
+            return fixed_edges
+        dm, dp = exact_distances if exact else parent_crossover_distances(left_codes, right_codes, count)
+        if transition_priors is None:
+            return costs.crossover*(dm+dp)
+        wm, wp = transition_priors[int(axis[index])]['weights']
+        return costs.crossover*(wm*dm+wp*dp)
+
     layers, back, emissions, forwards = [], [], [], []
     previous_codes = all_codes
     previous_scores = np.zeros(len(all_codes))
@@ -340,7 +379,7 @@ def infer_chromosome(intervals, siblings, candidate_positions=None, genotypes=No
             codes = np.unique(np.r_[_neighbors(previous_codes, count), np.uint64(seed)])
         emit = emission(codes, i)
         choices = (np.zeros((1, len(codes))) if i == 0 else previous_scores[:, None]
-                   + (exact_edges if exact else costs.crossover*crossover_distances(previous_codes, codes, count)))
+                   + edge_costs(i, previous_codes, codes))
         parents = choices.argmin(axis=0)
         scores = choices[parents, np.arange(len(codes))]+emit
         if not np.isfinite(scores).any():
@@ -363,7 +402,7 @@ def infer_chromosome(intervals, siblings, candidate_positions=None, genotypes=No
     # chromosome. A tie is never turned into a confident first-kit vote.
     backwards = [np.zeros(len(layer)) for layer in layers]
     for i in range(len(layers)-2, -1, -1):
-        edges = exact_edges if exact else costs.crossover*crossover_distances(layers[i], layers[i+1], count)
+        edges = edge_costs(i+1, layers[i], layers[i+1])
         backwards[i] = (edges+emissions[i+1]+backwards[i+1]).min(axis=1)
     decoded = sharing(path, count, pairs)
     inferred_intervals, events, corrections, candidate_reviews = [], [], [], []
@@ -397,30 +436,42 @@ def infer_chromosome(intervals, siblings, candidate_positions=None, genotypes=No
             changes.extend(dict(sibling=siblings[int(k)], parent=parent) for k in np.flatnonzero(changed))
         # Compare every globally tied edge to the selected event explanation.
         edge_scores = (forwards[i-1][:, None]
-                       + (exact_edges if exact else costs.crossover*crossover_distances(layers[i-1], layers[i], count))
+                       + edge_costs(i, layers[i-1], layers[i])
                        + emissions[i]+backwards[i])
         tied_edges = np.argwhere(np.isclose(edge_scores, best_score, atol=1e-8, rtol=0))
         possible_siblings, possible_event_counts = set(), set()
+        possible_axes = {}
         for left, right in tied_edges:
             lm, lp = inheritance_bits([layers[i-1][left], layers[i][right]], count)
             count_changes = 0
-            for bits in (lm, lp):
+            for axis_index, bits in enumerate((lm, lp), 1):
                 changed = bits[0] != bits[1]
                 if changed.sum() > count/2:
                     changed = ~changed
                 count_changes += int(changed.sum())
-                possible_siblings.update(siblings[int(k)] for k in np.flatnonzero(changed))
+                possible = list(np.flatnonzero(changed))
                 if changed.sum() and changed.sum() == count/2:
-                    possible_siblings.update(siblings[int(k)] for k in np.flatnonzero(~changed))
+                    possible.extend(np.flatnonzero(~changed))
+                possible_siblings.update(siblings[int(k)] for k in possible)
+                if transition_priors is not None:
+                    for k in possible:
+                        possible_axes.setdefault(siblings[int(k)], set()).add('parent'+str(axis_index))
             possible_event_counts.add(count_changes)
         ambiguous = complement_tie or len(possible_siblings) != len({x['sibling'] for x in changes}) or len(possible_event_counts) != 1
         review = dict(position_bp=int(a), changes=changes,
             possible_siblings=sorted(possible_siblings), possible_event_counts=sorted(possible_event_counts),
             assignment_ambiguous=bool(ambiguous), search_exact=exact)
+        if transition_priors is not None:
+            review['transition_prior'] = transition_priors[int(a)]
+            review['possible_parent_axes'] = {name: sorted(axes) for name, axes in sorted(possible_axes.items())}
+            review['transition_cost'] = float(sum(costs.crossover *
+                transition_priors[int(a)]['weights'][0 if change['parent'] == 'parent1' else 1]
+                for change in changes))
         candidate_reviews.append(review)
         if changes:
             events.append(review)
-    return dict(status='experimental', search='exact' if exact else 'bounded_beam',
+    return dict(status='experimental', transition_mode='fixed' if transition_priors is None else 'map_weighted',
+        search='exact' if exact else 'bounded_beam',
         search_exact=exact, beam_width=None if exact else beam_width,
         objective=best_score, costs=vars(costs), anchor_consistent=anchor_consistent, anchor_nir=anchor_nir,
         siblings=siblings, intervals=inferred_intervals, events=events, corrections=corrections,

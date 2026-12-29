@@ -8,6 +8,7 @@ from vp_fir_quality import annotate_fir_quality
 from vp_joint_inference import InferenceCosts, annotate_nir_support, infer_chromosome
 from vp_recombination import inheritance_consistent
 from vp_rp_uncertainty import center_unsupported_nir_bridges
+from vp_rp_priors import TransitionPrior, build_transition_priors
 
 
 def encode_genotypes(frame, siblings):
@@ -76,7 +77,8 @@ def count_conflicts(intervals, siblings):
 
 
 def infer_rp_path(original, decisions, siblings, genotypes, map_bp, map_cm,
-                  fir_snp_min, fir_cutoff, mismatch_distance_kb, grid='groups'):
+                  fir_snp_min, fir_cutoff, mismatch_distance_kb, grid='groups', *,
+                  chromosome=None, transition_prior=None):
     """Candidate construction precedes this pass; only this pass chooses final RPs."""
     if grid not in ('groups', 'observed'):
         raise ValueError('Expected groups or observed candidate grid')
@@ -89,18 +91,25 @@ def infer_rp_path(original, decisions, siblings, genotypes, map_bp, map_cm,
                          and original[0]['start_bp'] < d['position_bp'] < original[-1]['end_bp']})
     if grid == 'observed':
         candidates = sorted({r['start_bp'] for r in intervals[1:]})
-    result = infer_chromosome(intervals, siblings, candidates, genotypes, InferenceCosts())
+    transition_prior = transition_prior or TransitionPrior()
+    def decode(rows, grid_positions, bridges=()):
+        priors = build_transition_priors(chromosome, grid_positions, genotypes,
+            (original[0]['start_bp'], original[-1]['end_bp']), transition_prior, bridges)
+        return infer_chromosome(rows, siblings, grid_positions, genotypes, InferenceCosts(),
+                                transition_priors=priors)
+    result = decode(intervals, candidates)
     prepared, centered_candidates, bridges = center_unsupported_nir_bridges(
         intervals, siblings, candidates, nir_support, decoded=result['intervals'])
     if bridges:
-        result = infer_chromosome(prepared, siblings, centered_candidates, genotypes, InferenceCosts())
+        result = decode(prepared, centered_candidates, bridges)
         candidates = centered_candidates
     for review in bridges:
         events = [e for e in result['events'] if e['position_bp'] == review['position_bp']]
         review['decoded_changes'] = [change for e in events for change in e['changes']]
         review['decoded_single_crossover'] = (len(review['decoded_changes']) == 1
             and review['decoded_changes'][0]['sibling'] in review['possible_siblings'])
-    result.update(uncertain_transition_reviews=bridges, fir_evidence_reviews=fir_quality,
+    result.update(transition_prior_model=transition_prior.metadata(),
+        uncertain_transition_reviews=bridges, fir_evidence_reviews=fir_quality,
         candidate_grid='supplied_RP_groups' if grid == 'groups' else 'observed_boundaries_with_centered_uncertainty',
         candidate_positions=candidates, applied_quality_reviews=applied,
         nir_support_intervals=nir_support,
@@ -122,6 +131,10 @@ def inferred_rp_labels(result, assign):
         uncertainty = [f"Assignment ambiguous: {event['assignment_ambiguous']}",
                        'Possible siblings: '+', '.join(event['possible_siblings']),
                        'Possible crossover counts: '+str(event['possible_event_counts'])]
+        prior = event.get('transition_prior')
+        if prior is not None:
+            uncertainty.append(f"RP map status: {prior['map_status']}; bracket: {prior['bracket']}; "
+                f"parent1 / parent2 cM: {prior['parent1_cm']} / {prior['parent2_cm']}")
         for review in result['uncertain_transition_reviews']:
             if review['position_bp'] == event['position_bp']:
                 uncertainty.append(f"Midpoint placement within {review['start_bp']}–{review['end_bp']} bp; exact crossover unresolved")

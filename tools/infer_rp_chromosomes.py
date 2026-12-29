@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT))
 
 from vp_rp_pipeline import encode_genotypes, adjusted_intervals, count_conflicts, infer_rp_path
 from tools.compare_rp_maps import load_engine
+from vp_rp_priors import MODES, transition_prior_from_config
 
 
 
@@ -125,6 +126,10 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--reference', type=Path)
     parser.add_argument('--grid', choices=['groups', 'observed'], default='groups')
+    parser.add_argument('--transition-mode', choices=MODES, help='Override config RP_TRANSITION_MODE')
+    parser.add_argument('--bherer-map', type=Path, help='Override config archive/directory')
+    parser.add_argument('--map-reference-cm', type=float, help='Override reference scale')
+    parser.add_argument('--map-strength', type=float, help='Override weighting strength 0–1')
     parser.add_argument('--engine', type=Path, default=ROOT/'Visual_Phaser.V1.3.3.py')
     args = parser.parse_args()
     # Refuse existing directories rather than overwriting an earlier experiment.
@@ -132,7 +137,13 @@ def main():
     source = json.loads(args.decisions.read_text(encoding='utf-8'))
     siblings, genotypes, duplicates, mismatch_distance_kb, cfg, maps = load_genotype_inputs(
         args.config, args.engine)
-    print('Loaded sibling genotypes; starting chromosome-wide inference', flush=True)
+    from dataclasses import replace
+    prior = transition_prior_from_config(cfg)
+    overrides = dict(mode=args.transition_mode, archive_path=str(args.bherer_map) if args.bherer_map else None,
+                     reference_cm=args.map_reference_cm, strength=args.map_strength)
+    prior = replace(prior, **{key: value for key, value in overrides.items() if value is not None})
+    prior.load()
+    print('Loaded sibling genotypes; starting chromosome-wide inference with '+prior.mode, flush=True)
     results, summary, corrections = {}, [], []
     for chrom, audit in sorted(source['joint_interval_audits'].items(), key=lambda item: int(item[0])):
         if int(chrom) not in range(1, 23):
@@ -142,7 +153,8 @@ def main():
         mapping = maps.loc[maps.Chromosome == int(chrom)].sort_values('Position')
         result = infer_rp_path(original, decisions, siblings, genotypes[chrom],
             mapping.Position.to_numpy(), mapping.cM.to_numpy(), cfg.FIR_SNP_MIN,
-            cfg.FIR_CUTOFF, mismatch_distance_kb, args.grid)
+            cfg.FIR_CUTOFF, mismatch_distance_kb, args.grid,
+            chromosome=int(chrom), transition_prior=prior)
         candidates = result['candidate_positions']
         results[chrom] = result
         row = dict(chromosome=int(chrom), candidate_RPs=len(candidates),
@@ -171,7 +183,8 @@ def main():
             row['acceptance_target_met'] = comparison['accepted']
     metadata: dict[str, Any] = dict(status='experimental_not_accepted',
         sources=[source_fingerprint(args.config), source_fingerprint(args.decisions)],
-        siblings=siblings, masked_duplicate_loci=duplicates, summary=summary, chromosomes=results)
+        siblings=siblings, masked_duplicate_loci=duplicates, summary=summary, chromosomes=results,
+        transition_prior_model=prior.metadata())
     if args.reference:
         metadata['sources'].append(source_fingerprint(args.reference))
     (args.output/'inference.json').write_text(json.dumps(metadata, indent=2)+'\n', encoding='utf-8')
@@ -184,6 +197,7 @@ def main():
         'The inferred intervals form a coherent two-parent inheritance path. '
         'That software property does not establish agreement with the curated family history. '
         'The application selector, observed SNP graphics, segment tables and private workbooks were not changed.', '',
+        f'Transition objective: {prior.mode}; map scaling is provisional. See BHERER_INFERENCE_README.md.', '',
         f'The search uses the {args.grid} boundary grid and the valid flank pattern covering the most bases per cell, '
         'soft segment disagreement costs and per-kit raw genotype incompatibility costs. '
         'Recorded local quality reviews are applied before the global pass. '

@@ -214,3 +214,17 @@ MM_DIST = 1000
 
 # Character assigned to no calls in phased files.
 NO_CALL = 'X'
+
+
+# Optional chromosome-wide transition prior (improved RP mode, autosomes only).
+# fixed preserves the current crossover cost; bherer_sex_specific uses separate
+# female/male maps; bherer_sex_average is the control using one sex-average map.
+RP_TRANSITION_MODE = 'fixed'
+# Empty means the combined refined archive already in minmap/bherer2017.
+# For the European-only map, give an archive or extracted map directory.
+RP_BHERER_MAP_PATH = ''
+# Provisional scale: cost at this distance equals the legacy crossover cost.
+RP_MAP_REFERENCE_CM = 0.01
+RP_MAP_MIN_CM = 0.000001
+# 0 = fixed costs, 1 = full normalized map weighting (not calibrated).
+RP_MAP_STRENGTH = 1.0

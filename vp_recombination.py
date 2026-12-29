@@ -10,6 +10,7 @@ from functools import lru_cache
 from itertools import combinations
 from math import ceil
 import json
+from io import BytesIO
 import os
 from pathlib import Path
 import tarfile
@@ -152,24 +153,50 @@ def single_event_siblings(before, after, siblings):
 
 @lru_cache(maxsize=3)
 def _load_map_series(archive_path, series):
-    """Read one complete map series once; immutable arrays shared by workers."""
+    """Read a complete combined or EUR map series; immutable shared arrays."""
+    if series not in ('sexavg', 'female', 'male'):
+        raise ValueError('Map series must be sexavg, female or male')
     maps = {}
-    with tarfile.open(archive_path, 'r:gz') as archive:
-        for chrom in range(1, 23):
-            member = archive.extractfile(f'Refined_genetic_map_b37/{series}_chr{chrom}.txt')
-            if member is None:
-                raise ValueError(f'Missing {series} chromosome {chrom} map')
-            with member:
-                frame = pd.read_csv(member, sep='\t')
-            bp = frame['pos'].to_numpy(dtype=np.int64, copy=True)
-            cm = frame['cM'].to_numpy(dtype=float, copy=True)
-            if (len(bp) < 2 or not bool(frame['chr'].eq(f'chr{chrom}').all())
-                    or not np.isfinite(cm).all() or np.any(cm < 0)
-                    or np.any(np.diff(bp) <= 0) or np.any(np.diff(cm) < 0)):
-                raise ValueError(f'Invalid {series} chromosome {chrom} map')
-            bp.flags.writeable = cm.flags.writeable = False
-            maps[chrom] = (bp, cm)
+    names = {f'{series}_chr{chrom}.txt': chrom for chrom in range(1, 23)}
+
+    def read_map(stream, chrom):
+        frame = pd.read_csv(stream, sep='\t')
+        bp = frame['pos'].to_numpy(dtype=np.int64, copy=True)
+        cm = frame['cM'].to_numpy(dtype=float, copy=True)
+        if (len(bp) < 2 or not bool(frame['chr'].astype(str).eq(f'chr{chrom}').all())
+                or not np.isfinite(cm).all() or np.any(cm < 0)
+                or np.any(np.diff(bp) <= 0) or np.any(np.diff(cm) < 0)):
+            raise ValueError(f'Invalid {series} chromosome {chrom} map')
+        bp.flags.writeable = cm.flags.writeable = False
+        if chrom in maps:
+            raise ValueError(f'Duplicate {series} chromosome {chrom} map')
+        maps[chrom] = (bp, cm)
+
+    path = Path(archive_path)
+    if path.is_dir():
+        for name, chrom in names.items():
+            members = list(path.rglob(name))
+            if len(members) != 1:
+                raise ValueError(f'Expected exactly one {name} in {path}')
+            read_map(members[0], chrom)
+    else:
+        # Sequential traversal avoids repeatedly decompressing the archive
+        # from its start. Never extract member paths to disk.
+        with tarfile.open(path, 'r|gz') as archive:
+            for member in archive:
+                name = Path(member.name).name
+                if member.isfile() and name in names:
+                    with archive.extractfile(member) as stream:
+                        read_map(BytesIO(stream.read()), names[name])
+    if len(maps) != 22:
+        raise ValueError(f'Missing {series} maps: {sorted(set(range(1, 23))-set(maps))}')
     return maps
+
+
+def load_map_series(archive_path=None, series='sexavg'):
+    """Validated, thread-safe, cached Build 37 cumulative maps."""
+    with _map_lock:
+        return _load_map_series(str(Path(archive_path or DEFAULT_ARCHIVE).resolve()), series)
 
 
 def map_separation(chromosome, start, end, archive_path=None, series='sexavg'):
@@ -179,8 +206,7 @@ def map_separation(chromosome, start, end, archive_path=None, series='sexavg'):
     if series not in ('sexavg', 'female', 'male'):
         raise ValueError('Map series must be sexavg, female or male')
     try:
-        with _map_lock:
-            bp, cm = _load_map_series(str(archive_path or DEFAULT_ARCHIVE), series)[chromosome]
+        bp, cm = load_map_series(archive_path, series)[chromosome]
     except (OSError, ValueError, KeyError, tarfile.TarError) as error:
         return None, f'map_unavailable: {error}'
     if min(start, end) < bp[0] or max(start, end) > bp[-1]:

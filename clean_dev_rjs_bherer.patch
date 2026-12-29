@@ -1,0 +1,1124 @@
+diff --git a/BHERER_INFERENCE_README.md b/BHERER_INFERENCE_README.md
+new file mode 100644
+index 0000000..f6cab5c
+--- /dev/null
++++ b/BHERER_INFERENCE_README.md
+@@ -0,0 +1,251 @@
++# Bhérer recombination priors in the existing chromosome-wide solver
++
++**Development base:** `clean_dev_rjs` at `27dd67f` (2026-12-28 checkout).
++This implementation extends the existing solver. It is not a replacement
++checker, not a separate 64-state engine and not a change to HIR/FIR scanning.
++
++## Enable it
++
++The shared path is:
++
++```
++Visual_Phaser.V1.3.3.py (normal application/GUI run)
++                 or tools/infer_rp_chromosomes.py (review-only CLI)
++                            |
++                    vp_rp_pipeline.py
++                            |
++      vp_rp_priors.py + vp_recombination.py map loader
++                            |
++                    vp_joint_inference.py
++```
++
++In the existing config file:
++
++```python
++RP_SET_RULES = 'improved'
++RP_TRANSITION_MODE = 'bherer_sex_specific'
++RP_BHERER_MAP_PATH = ''        # use the archive already in the repository
++RP_MAP_REFERENCE_CM = 0.01     # provisional reference for old cost units
++RP_MAP_MIN_CM = 0.000001       # documented floor for effectively zero map distance
++RP_MAP_STRENGTH = 1.0         # 0 = old cost, 1 = full normalized map weighting
++```
++
++Three modes are supported:
++
++| Mode | Behavior |
++|---|---|
++| `fixed` | Original uniform crossover cost; the default for old configs and the supplied template. |
++| `bherer_sex_specific` | Separate female and male map-derived parental transition coefficients. |
++| `bherer_sex_average` | Both parental axes use the sex-averaged map; useful control experiment. |
++
++All 22 autosomes are supported. X, cousins appended to a reference workbook,
++manual RPs and legacy selection retain their existing behavior. The GUI's
++existing save method retains unknown config assignments; set the new options
++in the config file itself. No new GUI widgets are necessary for this revision.
++
++**Neither the HIR/FIR detection thresholds nor the existing sex-averaged
++`min_map.txt` for measuring and displaying reported segments are changed.**
++For your 1 cM / 75 SNP experiment keep the current values in your own
++configuration; the shipped defaults are deliberately left unchanged.
++
++## Map data
++
++The repository already includes Bhérer et al. (2017) combined refined maps
++at `minmap/bherer2017/Refined_genetic_map_b37.tar.gz`. An additional download
++is unnecessary for the default map-enabled configuration. These maps derive
++from 104,246 meioses and approximately 3.3 million crossover observations.
++
++To reproduce the earlier European-only regression, download
++[Refined_EUR_genetic_map_b37.tar.gz](https://raw.githubusercontent.com/cbherer/Bherer_etal_SexualDimorphismRecombination/master/Refined_EUR_genetic_map_b37.tar.gz)
++from the [authors' repository](https://github.com/cbherer/Bherer_etal_SexualDimorphismRecombination)
++and set `RP_BHERER_MAP_PATH` to that archive or its extracted directory.
++The European maps use 97,723 meioses; they are not the identical dataset
++to the combined archive. The existing local candidate-quality context
++continues to use the bundled combined sex-averaged map, independently of
++the new transition objective; this makes fixed versus map-weighted
++comparisons controlled.
++
++Source: Bhérer, C., Campbell, C. L., and Auton, A. (2017). *Refined genetic
++maps reveal sexual dimorphism in human meiotic recombination at multiple
++scales*. Nature Communications 8, 14994.
++https://doi.org/10.1038/ncomms14994
++
++The existing cached map loader has been generalized to read either archive
++layout or an extracted directory. It validates all 22 maps per requested
++series, reads the archive sequentially and keeps immutable arrays cached
++for worker threads. It does not extract files or download anything.
++Coordinates are Build 37/hg19, matching this branch's existing assumptions.
++The application preflights the requested map series; a missing/corrupt
++configured archive is an explicit error rather than a silent fixed-mode run.
++
++## Mathematical method
++
++For a candidate boundary, define a feasible local bracket [a,b].
++Interpolate **cumulative cM linearly** in each requested map:
++`d_s = G_s(b) - G_s(a)`. Use the Haldane map function
++
++    r_s = (1 - exp(-2*d_s/100))/2
++
++where d_s is in cM. It is the switch-parity (odd number of crossovers)
++probability over one transmitted chromosome, assuming a Poisson process.
++
++The existing solver uses two bit masks, first sibling fixed to zero in each
++parental mask. For n siblings, there are 2^(2(n-1)) canonical states (16
++states for three siblings, compared with 64 explicit physical states).
++For a transition compare the ancestral homologs; a pattern of k switches
++and its complement of n-k switches represent the same relative inheritance
++change. Since Haldane r <= 0.5, choosing the smaller number gives the
++maximum-probability physical orientation. The result is a **joint MAP
++path**, not marginalization over the alternate physical paths; a tie
++retains all possible minimum-count sibling assignments.
++
++For one parent axis, P(specific flip pattern) = r^k (1-r)^(n-k).
++Divide by the no-flip probability (1-r)^n, a path-independent term for
++each boundary on a fixed grid:
++
++    transition log-odds cost = k * ln((1-r)/r)
++
++For two axes, add the two costs. This is derived from the same six
++transmissions as the earlier standalone three-sibling model, but does
++not require expanding the actual solver's canonical state space.
++The absolute probability of a path is not returned.
++
++### Preserve the existing evidence-cost scale
++
++The existing objective weights (1.0 crossover, 0.4 per genotype error,
++4.0 FIR disagreement, 0.5 other disagreement, 0.05 unsupported NIR)
++are not calibrated negative log likelihoods. Rather than substitute
++unscaled nats, normalize the map-derived log odds by their value at a
++configurable reference distance, then blend with the old cost:
++
++    D_s = max(d_s, RP_MAP_MIN_CM)
++    L_s = ln((1-r(D_s))/r(D_s))
++    L_ref = ln((1-r(reference_cm))/r(reference_cm))
++    w_s = (1-strength) + strength * L_s/L_ref
++
++    C_transition = crossover_cost * (w_1*k_1 + w_2*k_2)
++
++At the default reference interval of 0.01 cM a switch costs exactly 1
++legacy crossover unit. Smaller distances increase its cost; longer
++distances reduce it. The normalization and floor are provisional;
++they must be sensitivity-tested, not interpreted as empirically fitted
++genotyping-error probabilities. Run fixed, sex-average and sex-specific
++cases and vary the reference scale before accepting biological changes.
++
++### Determine the bracket without treating all of an RP cell as uncertainty
++
++For an ordinary retained grid position p, identify the last raw locus
++with at least two called sibling genotypes strictly before p and the first
++such locus at/after p. Use that gap as the bracket. This is a **conditional
++localization interval on the supplied grid**, not a statement that all
++possible biological RPs are limited to this gap. For an explicitly
++centered NIR bridge, reuse the existing midpoint review's full
++uncertainty interval. Partition overlapping brackets between adjacent
++candidates; leave adjoining independent gaps intact. Recompute these
++priors when the pipeline adds centered candidates.
++
++When either axis lacks coverage, or there is no usable bracket, fall
++back to the original cost **on both axes** at that candidate and record
++the reason. Do not infer a sex from unequal map coverage. When the
++cumulative distance is zero or below the floor, retain the raw distance
++and audit the floor separately. This avoids a falsely infinite score from
++finite map resolution, but is a modeling choice, not a published rule.
++
++### Viterbi and uncertainty
++
++The same boundary-specific coefficients enter all three calculations:
++forward recurrence, backward minimum scores and tied-edge review.
++Exact canonical search still covers two to six siblings and the current
++bounded beam remains approximate for larger sibling sets. The parent
++axes remain anonymous in results (`parent1`, `parent2`). In
++sex-specific mode those axes respectively use female and male priors
++globally across the chromosome. The raw data can support either global
++orientation, but a map preference is not an independent genealogical
++determination of maternal or paternal identity.
++
++JSON audit additions in each candidate review:
++
++- `transition_prior`: localization bracket, bracket source/partition status,
++  map status, each axis's cumulative distance, recombination fraction,
++  effective distance and normalized weight, whether the floor was applied.
++- `transition_cost`: selected map-adjusted cost for this candidate.
++- `possible_parent_axes`: map-oriented parental axes appearing in
++  equally optimal event explanations.
++- Result-level `transition_prior_model`: mode, source path, settings,
++  parent map convention, coverage policy.
++
++Workbook RP-label comments also include the map bracket/status/distances.
++The raw calls, observed scanner segment tables, and existing cousin
++annotations are not changed by the map.
++
++## Diagnostic workflow without editing the workbook
++
++Use an existing RP decisions JSON and the same config/raw inputs:
++
++```cmd
++python tools/infer_rp_chromosomes.py --config VP_configV1.py --decisions "output/siblings_test_cM_1cM_75HIR_rp_decisions.json" --output "output/fixed_review" --transition-mode fixed
++python tools/infer_rp_chromosomes.py --config VP_configV1.py --decisions "output/siblings_test_cM_1cM_75HIR_rp_decisions.json" --output "output/map_review" --transition-mode bherer_sex_specific
++python tools/infer_rp_chromosomes.py --config VP_configV1.py --decisions "output/siblings_test_cM_1cM_75HIR_rp_decisions.json" --output "output/sexavg_review" --transition-mode bherer_sex_average
++```
++
++Use actual local paths and fresh output directories. Optional CLI overrides:
++`--bherer-map`, `--map-reference-cm`, `--map-strength`.
++The reviewer preserves the existing selected grid by default (`groups`);
++`--grid observed` considers observed interval boundaries.
++
++**The new map weights cannot recover an RP absent from the candidate grid.**
++The raw-marker regression below explicitly expands the grid to every SNP
++gap in the disputed window. Unrestricted chromosome-wide raw RP discovery
++is not enabled by this change to the production pipeline. The next
++separate change would feed targeted raw candidate discoveries into the
++same solver, preserving valid flanks and avoiding hard anchors in disputed
++regions. Do not silently treat a positional shift caused by this prior as
++new raw-SNP evidence.
++
++## Regression and tests
++
++The previously supplied Chr19 raw workbook covers a portion of the
++chromosome. For the 225 complete SNPs in the established 51,136,844–
++51,699,614 bp window, we aid the test with the known left and right
++pair-state flanks (25 markers each), and leave the interior unknown.
++This test uses the *existing* canonical chromosome-wide decoder and
++its unchanged genotype cost (0.4); it is not a standalone model.
++The candidate grid is explicitly all 224 interior raw marker gaps.
++
++With the European-only map, the optimum has zero incompatible calls and
++two crossover assignments on the female-map-oriented axis:
++
++| Sibling | Conditional bracket |
++|---|---:|
++| Ray | 51,377,163–51,379,893 |
++| Tom | 51,525,703–51,530,693 |
++
++The fixed-cost decoder also finds two events in this expanded test grid
++but selects different tied marker gaps. The map favors particular gaps;
++it does not establish exact crossover coordinates or maternal identity.
++There is no curated-reference target leakage into the recurrence.
++
++Test commands:
++
++```cmd
++python -m pytest -q tests
++set VP_BHERER_TEST_RAW=input\drt.xlsx
++set VP_BHERER_EUR_MAP=maps\Refined_EUR_genetic_map_b37
++python -m pytest -q tests/test_rp_priors.py
++```
++
++The raw regression is optional because private sibling genotype data
++are not in version control. Tests also cover every autosomal map, cost
++normalization, bracket overlap, missing-map fallback, exact tie
++accounting, approximate large-family search, and a synthetic end-to-end
++application/diagnostic CLI comparison.
++
++Haldane does not model crossover interference or individual hotspot
++variation. Map windows containing several feasible event positions
++would need marginalization for calibrated posterior odds. Neither the
++current objective nor this revision reports posterior confidence;
++uncertainty and cousin evidence remain integral to final visual phasing.
++
++The new code was tested using Python 3.12 and NumPy/pandas on this branch.
++The pre-existing branch uses annotations requiring newer Python versions
++than 3.8; this patch does not attempt a repository-wide 3.8 conversion.
+diff --git a/JOINT_INFERENCE_README.md b/JOINT_INFERENCE_README.md
+index e0eb8b6..f11e800 100644
+--- a/JOINT_INFERENCE_README.md
++++ b/JOINT_INFERENCE_README.md
+@@ -181,3 +181,11 @@ Normal runs write final paths to `chromosome_inferences` and pixel checks to
+ they are no longer the final RP selection in improved mode. `AUTO_REC_PNTS`
+ and `AUTO_RP_ASSIGN` retain their normal roles. X uses the legacy selector;
+ cousin appends keep the saved reference layout and existing cousin analysis.
++
++## Optional map-weighted transition prior
++
++The existing chromosome-wide decoder now supports an opt-in local,
++sex-specific Bhérer transition objective, as well as a sex-average
++control and the original fixed-cost mode. See
++[BHERER_INFERENCE_README.md](BHERER_INFERENCE_README.md) for configuration,
++map sources, calibration assumptions, uncertainty windows, audits and tests.
+diff --git a/VP_configV1.py b/VP_configV1.py
+index 1526903..3d6228b 100644
+--- a/VP_configV1.py
++++ b/VP_configV1.py
+@@ -214,3 +214,17 @@ MM_DIST = 1000
+ 
+ # Character assigned to no calls in phased files.
+ NO_CALL = 'X'
++
++
++# Optional chromosome-wide transition prior (improved RP mode, autosomes only).
++# fixed preserves the current crossover cost; bherer_sex_specific uses separate
++# female/male maps; bherer_sex_average is the control using one sex-average map.
++RP_TRANSITION_MODE = 'fixed'
++# Empty means the combined refined archive already in minmap/bherer2017.
++# For the European-only map, give an archive or extracted map directory.
++RP_BHERER_MAP_PATH = ''
++# Provisional scale: cost at this distance equals the legacy crossover cost.
++RP_MAP_REFERENCE_CM = 0.01
++RP_MAP_MIN_CM = 0.000001
++# 0 = fixed costs, 1 = full normalized map weighting (not calibrated).
++RP_MAP_STRENGTH = 1.0
+diff --git a/Visual_Phaser.V1.3.3.py b/Visual_Phaser.V1.3.3.py
+index 9c30c5e..f1f1969 100644
+--- a/Visual_Phaser.V1.3.3.py
++++ b/Visual_Phaser.V1.3.3.py
+@@ -903,15 +903,18 @@ def thread_chromosome(chrom, match_pairs, individuals, files_path, map_positions
+                 # the final RP positions and sibling assignments.
+                 from vp_rp_pipeline import chromosome_genotypes, infer_rp_path, inferred_rp_labels
+                 raw_genotypes, duplicate_loci = chromosome_genotypes(worker_dna_cache, siblings, chrom)
++                from vp_rp_priors import transition_prior_from_config
+                 chromosome_inference = infer_rp_path(joint_interval_audit['intervals'],
+                     rp_decisions, siblings, raw_genotypes, map_positions, map_cms,
+-                    config_params['FIR_SNP_MIN'], fir_cutoff, config_params['MM_DIST'])
++                    config_params['FIR_SNP_MIN'], fir_cutoff, config_params['MM_DIST'],
++                    chromosome=chrom, transition_prior=transition_prior_from_config(config_params))
+                 chromosome_inference['masked_duplicate_loci'] = duplicate_loci
+                 selected = sorted({event['position_bp'] for event in chromosome_inference['events']})
+                 labels, rp_label_decisions = inferred_rp_labels(chromosome_inference,
+                     config_params['AUTO_RP_ASSIGN'])
+                 print(f"[VP_RP_INFERENCE] Chr{chrom}: {len(selected)} final RPs; "
+                       f"{chromosome_inference['search']} chromosome-wide search; "
++                      f"{chromosome_inference['transition_prior_model']['mode']} transition costs; "
+                       f"{len(chromosome_inference['uncertain_transition_reviews'])} midpoint reviews; "
+                       f"{sum(not r['hard_anchor'] for r in chromosome_inference['fir_evidence_reviews'])} sparse repair-dependent FIR reviews", flush=True)
+             else:
+@@ -1149,6 +1152,16 @@ if __name__ == "__main__":
+     if RP_SET_RULES == 'improved' and AUTO_REC_PNTS and not COUSINS and (len(SIBLINGS) < 3 or len(set(SIBLINGS)) != len(SIBLINGS)):
+         print('[VP_CONFIG_ERROR] Improved RP rules require at least three distinct full siblings. Select legacy for two siblings.', flush=True)
+         sys.exit(2)
++    from vp_rp_priors import transition_prior_from_config
++    try:
++        transition_prior = transition_prior_from_config(_cfg)
++        if RP_SET_RULES == 'improved' and AUTO_REC_PNTS and not COUSINS and (
++                not CHROMOSOMES or any(int(c) in range(1, 23) for c in CHROMOSOMES)):
++            transition_prior.load()
++            print(f'[VP_RP] Transition mode: {transition_prior.mode}', flush=True)
++    except (OSError, ValueError, KeyError, RuntimeError) as error:
++        print('[VP_CONFIG_ERROR] '+str(error), flush=True)
++        sys.exit(2)
+     FILES_PATH, WORKING_DIRECTORY, MAP_PATH = map(os.path.normpath, [FILES_PATH, WORKING_DIRECTORY, MAP_PATH])
+     wdir = WORKING_DIRECTORY + "/"
+ 
+@@ -1252,6 +1265,11 @@ if __name__ == "__main__":
+         'HIR_SNP_MIN': HIR_SNP_MIN, 'FIR_SNP_MIN': FIR_SNP_MIN, 'MM_DIST': MM_DIST, 'NO_CALL': NO_CALL,
+         'UNKNOWN_SNPS': UNKNOWN_SNPS,
+         'RP_SET_RULES': RP_SET_RULES,
++        'RP_TRANSITION_MODE': transition_prior.mode,
++        'RP_BHERER_MAP_PATH': transition_prior.archive_path,
++        'RP_MAP_REFERENCE_CM': transition_prior.reference_cm,
++        'RP_MAP_MIN_CM': transition_prior.minimum_cm,
++        'RP_MAP_STRENGTH': transition_prior.strength,
+         'REPAIR_FILES': REPAIR_FILES, 'MERGE_FILES': MERGE_FILES, 'RESOLUTION': RESOLUTION, 'SCALE_ON': SCALE_ON,
+         'CHROM_TRUE_SIZE': CHROM_TRUE_SIZE, 'LINEAR_CHROMOSOME': LINEAR_CHROMOSOME, 'WORKING_DIRECTORY': WORKING_DIRECTORY,
+         'AUTO_REC_PNTS': AUTO_REC_PNTS, 'AUTO_RP_ASSIGN': AUTO_RP_ASSIGN, 'ARP_TOLERANCE': ARP_TOLERANCE,
+diff --git a/minmap/bherer2017/README.md b/minmap/bherer2017/README.md
+index 8f5fff3..33e7e2b 100644
+--- a/minmap/bherer2017/README.md
++++ b/minmap/bherer2017/README.md
+@@ -109,3 +109,11 @@ state changes. It does not by itself justify merging endpoints, establish an
+ exact crossover coordinate, or supply an endpoint confidence interval. No new
+ RP thresholds are introduced by including this dataset. See
+ [the implemented RP rules](../../RECOMBINATION_README.md#optional-rp-event-rules).
++
++## Optional chromosome-wide transition scoring
++
++The chromosome-wide inference engine can now use the female and male
++series (or the sex-average control) as boundary-specific crossover costs.
++The existing archive is sufficient; an optional European-only archive
++or extracted directory is also supported. See
++[the map-inference README](../../BHERER_INFERENCE_README.md).
+diff --git a/tests/test_rp_priors.py b/tests/test_rp_priors.py
+new file mode 100644
+index 0000000..18805aa
+--- /dev/null
++++ b/tests/test_rp_priors.py
+@@ -0,0 +1,174 @@
++"""Regression coverage for chromosome-wide map-weighted transitions."""
++from dataclasses import replace
++from itertools import combinations
++import json
++import os
++from pathlib import Path
++import subprocess
++import sys
++
++import numpy as np
++import pandas as pd
++import pytest
++
++from vp_joint_inference import infer_chromosome, _genotype_cost
++from vp_rp_pipeline import encode_genotypes
++from vp_rp_priors import (
++    TransitionPrior, build_transition_priors, candidate_brackets,
++    recombination_fraction, relative_switch_cost, transition_prior_from_config,
++)
++from vp_recombination import DEFAULT_ARCHIVE, load_map_series
++
++ROOT = Path(__file__).resolve().parents[1]
++NAMES = ['A', 'B', 'C']
++
++
++def row(a, b, states):
++    return dict(start_bp=a, end_bp=b, pair_states=dict(zip(
++        ['A-B','A-C','B-C'], states)))
++
++
++def test_reference_normalization_and_strength():
++    p = TransitionPrior(mode='bherer_sex_specific')
++    assert relative_switch_cost(.01,p)[0] == pytest.approx(1)
++    assert relative_switch_cost(.001,p)[0] > 1
++    assert relative_switch_cost(.1,p)[0] < 1
++    assert relative_switch_cost(0,p)[2] == p.minimum_cm
++    assert relative_switch_cost(.1,replace(p,strength=0))[0] == 1
++    assert recombination_fraction(.1) == pytest.approx(.0009990006663)
++    with pytest.raises(ValueError):
++        relative_switch_cost(-1,p)
++    with pytest.raises(ValueError):
++        transition_prior_from_config({'RP_TRANSITION_MODE':'bad'})
++
++
++def test_raw_brackets_are_preserved_and_only_overlaps_partitioned():
++    g = (np.array([10,20,30,40]),np.zeros((4,3),dtype=int))
++    rows = candidate_brackets([20,30],g,(10,41))
++    assert [r['bracket'] for r in rows] == [[10,20],[20,30]]
++    assert not any(r['bracket_partitioned'] for r in rows)
++    rows = candidate_brackets([13,17],g,(10,41))
++    assert [r['bracket'] for r in rows] == [[10,15],[15,20]]
++    assert all(r['bracket_partitioned'] for r in rows)
++    rows = candidate_brackets([10,41],g,(1,50))
++    assert all(r['bracket'] is None for r in rows)
++    rows = candidate_brackets([25],g,(10,41),
++        bridges=[dict(position_bp=25,start_bp=12,end_bp=38)])
++    assert rows[0]['bracket'] == [12,38]
++
++
++def test_weighted_forward_backward_and_ties_use_identical_edges():
++    rows = [row(0,100,['FIR']*3),row(100,200,['UNKNOWN']*3),
++            row(200,300,['FIR','HIR','HIR'])]
++    legacy = infer_chromosome(rows,NAMES)
++    assert legacy['events'][0]['assignment_ambiguous']
++    weights = {100:{'weights':[.8,.9]},200:{'weights':[.2,.3]}}
++    result = infer_chromosome(rows,NAMES,transition_priors=weights)
++    event, = result['events']
++    assert event['position_bp'] == 200
++    assert event['changes'] == [{'sibling':'C','parent':'parent1'}]
++    assert event['possible_siblings'] == ['C']
++    assert not event['assignment_ambiguous']
++    assert event['transition_cost'] == pytest.approx(.2)
++    assert result['objective'] == pytest.approx(.2)
++    assert result['candidate_reviews'][0]['possible_event_counts'] == [0]
++    with pytest.raises(ValueError,match='candidate boundary'):
++        infer_chromosome(rows,NAMES,transition_priors={100:weights[100]})
++    with pytest.raises(ValueError,match='nonnegative'):
++        infer_chromosome(rows,NAMES,transition_priors={100:{'weights':[-1,1]},200:weights[200]})
++    neutral = infer_chromosome(rows,NAMES,
++        transition_priors={100:{'weights':[1,1]},200:{'weights':[1,1]}})
++    assert neutral['intervals'] == legacy['intervals']
++    assert neutral['objective'] == legacy['objective']
++
++
++def test_large_family_map_search_remains_approximate():
++    names = ['K'+str(i) for i in range(8)]
++    pairs = [a+'-'+b for a,b in combinations(names,2)]
++    first = dict(start_bp=0,end_bp=100,pair_states=dict.fromkeys(pairs,'FIR'))
++    second = dict(start_bp=100,end_bp=200,
++                  pair_states={p:'HIR' if p.endswith('-K7') else 'FIR' for p in pairs})
++    r = infer_chromosome([first,second],names,beam_width=8,
++                        transition_priors={100:{'weights':[.5,1.0]}})
++    assert r['search'] == 'bounded_beam'
++    assert r['events'][0]['possible_siblings'] == ['K7']
++
++
++def test_shipped_map_all_autosomes_and_outside_fallback():
++    author_maps = [load_map_series(DEFAULT_ARCHIVE,s) for s in ('female','male','sexavg')]
++    assert all(set(m)==set(range(1,23)) for m in author_maps)
++    p = TransitionPrior(mode='bherer_sex_specific')
++    positions = np.array([1,10,20,51377163,51379893,51530693])
++    g=(positions,np.zeros((len(positions),3),dtype=int))
++    result=build_transition_priors(19,[10,51379893],g,(1,51530694),p)
++    assert result[10]['map_status']=='outside_map_range'
++    assert result[10]['weights']==[1.0,1.0]
++    assert result[51379893]['map_status']=='available'
++    assert result[51379893]['parent1_cm']>result[51379893]['parent2_cm']
++    assert result[51379893]['weights'][0]<result[51379893]['weights'][1]
++    with pytest.raises((OSError,ValueError)):
++        replace(p,archive_path='not_a_real_map_archive').load()
++
++
++def test_application_and_cli_use_the_same_map_prior(tmp_path):
++    from conftest import ENGINE_PATH
++    from test_graphics import make_inputs, run_engine
++    inputs, output, maps=make_inputs(tmp_path)
++    run_engine(tmp_path,inputs,output,maps,'seed',False,rp_set_rules='improved')
++    cfg=tmp_path/'seed_config.py'
++    cfg.write_text(cfg.read_text().replace("EXCEL_FILE_NAME = 'seed'",
++        "EXCEL_FILE_NAME = 'mapped'")+"\nRP_TRANSITION_MODE = 'bherer_sex_specific'\n")
++    proc=subprocess.run([sys.executable,str(ENGINE_PATH),str(cfg)],cwd=ROOT,
++        capture_output=True,text=True,timeout=120)
++    assert proc.returncode==0,proc.stdout+proc.stderr
++    app=json.loads((output/'mapped_rp_decisions.json').read_text())
++    assert app['algorithm']=='chromosome_wide_inference'
++    assert app['chromosome_inferences']
++    for r in app['chromosome_inferences'].values():
++        assert r['transition_prior_model']['mode']=='bherer_sex_specific'
++        assert all('transition_prior' in ev for ev in r['candidate_reviews'])
++    report=tmp_path/'diagnostic'
++    proc=subprocess.run([sys.executable,str(ROOT/'tools/infer_rp_chromosomes.py'),
++        '--config',str(cfg),'--decisions',str(output/'mapped_rp_decisions.json'),
++        '--output',str(report)],cwd=ROOT,capture_output=True,text=True,timeout=120)
++    assert proc.returncode==0,proc.stdout+proc.stderr
++    cli=json.loads((report/'inference.json').read_text())
++    for chrom,r in cli['chromosomes'].items():
++        expected=app['chromosome_inferences'][chrom]
++        assert r['events']==expected['events']
++        assert r['objective']==expected['objective']
++        assert r['transition_prior_model']==expected['transition_prior_model']
++
++
++def test_chr19_european_raw_window_if_supplied():
++    raw=os.getenv('VP_BHERER_TEST_RAW')
++    archive=os.getenv('VP_BHERER_EUR_MAP')
++    if not raw or not archive:
++        pytest.skip('Set VP_BHERER_TEST_RAW and VP_BHERER_EUR_MAP for private raw regression')
++    # The checker is intentionally not a dependency of the decoder itself.
++    from tools.visual_phasing_checker import load_raw_snp_triplets
++    names=['Diane','Tom','Ray']
++    ms,_,_=load_raw_snp_triplets(raw,names,{19})
++    ms=[m for m in ms[19] if 51136844<=m.position<=51699614]
++    assert len(ms)==225
++    pos=np.array([m.position for m in ms])
++    frame=pd.DataFrame([{n+'_'+side:m.calls[i][j] for i,n in enumerate(names)
++                         for j,side in enumerate(('a','b'))} for m in ms])
++    g=(pos,encode_genotypes(frame,names))
++    before={'Diane-Tom':'HIR','Diane-Ray':'NIR','Tom-Ray':'HIR'}
++    after={'Diane-Tom':'FIR','Diane-Ray':'HIR','Tom-Ray':'HIR'}
++    rows=[dict(start_bp=int(pos[0]),end_bp=int(pos[25]),pair_states=before),
++          dict(start_bp=int(pos[25]),end_bp=int(pos[-25]),pair_states=dict.fromkeys(before,'UNKNOWN')),
++          dict(start_bp=int(pos[-25]),end_bp=int(pos[-1])+1,pair_states=after)]
++    candidates=pos[1:].tolist()
++    prior=TransitionPrior('bherer_sex_specific',archive)
++    costs=build_transition_priors(19,candidates,g,(rows[0]['start_bp'],rows[-1]['end_bp']),prior)
++    r=infer_chromosome(rows,names,candidates,g,transition_priors=costs)
++    mismatch=0
++    for cell in r['intervals']:
++        a,b=np.searchsorted(pos,[cell['start_bp'],cell['end_bp']])
++        mismatch+=_genotype_cost([cell['inheritance_code']],3,g[1][a:b])[0]
++    assert mismatch==0
++    assert [e['changes'][0]['sibling'] for e in r['events']]==['Ray','Tom']
++    assert [e['transition_prior']['bracket'] for e in r['events']]==[
++        [51377163,51379893],[51525703,51530693]]
+diff --git a/tools/infer_rp_chromosomes.py b/tools/infer_rp_chromosomes.py
+index 2f76054..e66231b 100644
+--- a/tools/infer_rp_chromosomes.py
++++ b/tools/infer_rp_chromosomes.py
+@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT))
+ 
+ from vp_rp_pipeline import encode_genotypes, adjusted_intervals, count_conflicts, infer_rp_path
+ from tools.compare_rp_maps import load_engine
++from vp_rp_priors import MODES, transition_prior_from_config
+ 
+ 
+ 
+@@ -125,6 +126,10 @@ def main():
+     parser.add_argument('--output', type=Path, required=True)
+     parser.add_argument('--reference', type=Path)
+     parser.add_argument('--grid', choices=['groups', 'observed'], default='groups')
++    parser.add_argument('--transition-mode', choices=MODES, help='Override config RP_TRANSITION_MODE')
++    parser.add_argument('--bherer-map', type=Path, help='Override config archive/directory')
++    parser.add_argument('--map-reference-cm', type=float, help='Override reference scale')
++    parser.add_argument('--map-strength', type=float, help='Override weighting strength 0–1')
+     parser.add_argument('--engine', type=Path, default=ROOT/'Visual_Phaser.V1.3.3.py')
+     args = parser.parse_args()
+     # Refuse existing directories rather than overwriting an earlier experiment.
+@@ -132,7 +137,13 @@ def main():
+     source = json.loads(args.decisions.read_text(encoding='utf-8'))
+     siblings, genotypes, duplicates, mismatch_distance_kb, cfg, maps = load_genotype_inputs(
+         args.config, args.engine)
+-    print('Loaded sibling genotypes; starting chromosome-wide inference', flush=True)
++    from dataclasses import replace
++    prior = transition_prior_from_config(cfg)
++    overrides = dict(mode=args.transition_mode, archive_path=str(args.bherer_map) if args.bherer_map else None,
++                     reference_cm=args.map_reference_cm, strength=args.map_strength)
++    prior = replace(prior, **{key: value for key, value in overrides.items() if value is not None})
++    prior.load()
++    print('Loaded sibling genotypes; starting chromosome-wide inference with '+prior.mode, flush=True)
+     results, summary, corrections = {}, [], []
+     for chrom, audit in sorted(source['joint_interval_audits'].items(), key=lambda item: int(item[0])):
+         if int(chrom) not in range(1, 23):
+@@ -142,7 +153,8 @@ def main():
+         mapping = maps.loc[maps.Chromosome == int(chrom)].sort_values('Position')
+         result = infer_rp_path(original, decisions, siblings, genotypes[chrom],
+             mapping.Position.to_numpy(), mapping.cM.to_numpy(), cfg.FIR_SNP_MIN,
+-            cfg.FIR_CUTOFF, mismatch_distance_kb, args.grid)
++            cfg.FIR_CUTOFF, mismatch_distance_kb, args.grid,
++            chromosome=int(chrom), transition_prior=prior)
+         candidates = result['candidate_positions']
+         results[chrom] = result
+         row = dict(chromosome=int(chrom), candidate_RPs=len(candidates),
+@@ -171,7 +183,8 @@ def main():
+             row['acceptance_target_met'] = comparison['accepted']
+     metadata: dict[str, Any] = dict(status='experimental_not_accepted',
+         sources=[source_fingerprint(args.config), source_fingerprint(args.decisions)],
+-        siblings=siblings, masked_duplicate_loci=duplicates, summary=summary, chromosomes=results)
++        siblings=siblings, masked_duplicate_loci=duplicates, summary=summary, chromosomes=results,
++        transition_prior_model=prior.metadata())
+     if args.reference:
+         metadata['sources'].append(source_fingerprint(args.reference))
+     (args.output/'inference.json').write_text(json.dumps(metadata, indent=2)+'\n', encoding='utf-8')
+@@ -184,6 +197,7 @@ def main():
+         'The inferred intervals form a coherent two-parent inheritance path. '
+         'That software property does not establish agreement with the curated family history. '
+         'The application selector, observed SNP graphics, segment tables and private workbooks were not changed.', '',
++        f'Transition objective: {prior.mode}; map scaling is provisional. See BHERER_INFERENCE_README.md.', '',
+         f'The search uses the {args.grid} boundary grid and the valid flank pattern covering the most bases per cell, '
+         'soft segment disagreement costs and per-kit raw genotype incompatibility costs. '
+         'Recorded local quality reviews are applied before the global pass. '
+diff --git a/vp_joint_inference.py b/vp_joint_inference.py
+index 00a204b..ff70b0b 100644
+--- a/vp_joint_inference.py
++++ b/vp_joint_inference.py
+@@ -49,15 +49,25 @@ def sharing(codes, count, pairs):
+                      + (p[:, a] == p[:, b]).astype(np.int8) for a, b in pairs]).T
+ 
+ 
+-def crossover_distances(left_codes, right_codes, count):
+-    """Minimize over each parent's arbitrary homolog orientation."""
++def parent_crossover_distances(left_codes, right_codes, count):
++    """Most probable labelled flip patterns after homolog relabeling.
++
++    Under Haldane r <= 1/2, the smaller of a pattern and its full complement
++    has the larger probability. A tie is still reported by the decoder.
++    """
+     lm, lp = inheritance_bits(left_codes, count)
+     rm, rp = inheritance_bits(right_codes, count)
+-    result = np.zeros((len(lm), len(rm)), dtype=float)
++    distances = []
+     for left, right in ((lm, rm), (lp, rp)):
+         distance = np.count_nonzero(left[:, None] != right[None, :], axis=2)
+-        result += np.minimum(distance, count-distance)
+-    return result
++        distances.append(np.minimum(distance, count-distance).astype(float))
++    return distances
++
++
++def crossover_distances(left_codes, right_codes, count):
++    """Minimize over each parent's arbitrary homolog orientation."""
++    m, p = parent_crossover_distances(left_codes, right_codes, count)
++    return m+p
+ 
+ 
+ def _exact_codes(count):
+@@ -211,7 +221,7 @@ def _anchor_code(values, pairs, count):
+ 
+ def infer_chromosome(intervals, siblings, candidate_positions=None, genotypes=None,
+                      costs=None, beam_width=64, anchor_consistent=True,
+-                     anchor_nir=True) -> dict[str, Any]:
++                     anchor_nir=True, transition_priors=None) -> dict[str, Any]:
+     """Decode one coherent path using evidence from the entire chromosome.
+ 
+     Exact Viterbi search is used for 2--6 siblings. Larger families use a bounded
+@@ -223,6 +233,10 @@ def infer_chromosome(intervals, siblings, candidate_positions=None, genotypes=No
+     cannot recover a genuine crossover outside that grid. Genotypes are a
+     (sorted positions, dosage matrix) tuple, with 0/1/2 calls and 3 missing.
+     Parents are anonymous: parent1/parent2 do not identify mother or father.
++    Optional transition_priors map each candidate bp to a record with two
++    nonnegative per-parent switch multipliers. The same edge cost is used
++    in forward, backward and equal-cost alternative passes. Map-oriented
++    axes remain hypotheses, not pedigree assignments.
+     """
+     siblings = list(siblings)
+     _validate_intervals(intervals, siblings)
+@@ -253,6 +267,15 @@ def infer_chromosome(intervals, siblings, candidate_positions=None, genotypes=No
+     if any(not isinstance(x, (int, np.integer)) or x <= first or x >= last for x in candidates):
+         raise ValueError('Candidate coordinates must be integers strictly inside the evidence domain')
+     axis = np.array(sorted({first, *map(int, candidates), last}), dtype=np.int64)
++    # A prior is defined per candidate boundary, never per long RP cell.
++    # Reject incomplete/invalid custom priors rather than silently mixing modes.
++    if transition_priors is not None:
++        if set(transition_priors) != set(map(int, axis[1:-1])):
++            raise ValueError('Transition priors must match every candidate boundary')
++        for prior in transition_priors.values():
++            weights = np.asarray(prior['weights'], dtype=float)
++            if weights.shape != (2,) or not np.isfinite(weights).all() or np.any(weights < 0):
++                raise ValueError('Transition priors require two finite nonnegative weights')
+     source_starts = np.array([row['start_bp'] for row in intervals])
+     source_ends = np.array([row['end_bp'] for row in intervals])
+     positions, calls = np.array([], dtype=np.int64), None
+@@ -317,8 +340,24 @@ def infer_chromosome(intervals, siblings, candidate_positions=None, genotypes=No
+ 
+     exact = count <= 6
+     all_codes = _exact_codes(count) if exact else np.array([0], dtype=np.uint64)
+-    exact_edges = (costs.crossover*crossover_distances(all_codes, all_codes, count)
+-                   if exact else np.empty((0, 0)))
++    # Reuse the original exact distance matrices; only the per-parent
++    # coefficients change from boundary to boundary. This is compatible
++    # with the canonical (first child fixed) representation for 2–30 kits.
++    exact_distances = (parent_crossover_distances(all_codes, all_codes, count)
++                       if exact else None)
++    fixed_edges = (costs.crossover*(exact_distances[0]+exact_distances[1])
++                   if exact and transition_priors is None else None)
++
++    def edge_costs(index, left_codes, right_codes):
++        """Cost of moving into layer index, also used for backward/tie passes."""
++        if fixed_edges is not None:
++            return fixed_edges
++        dm, dp = exact_distances if exact else parent_crossover_distances(left_codes, right_codes, count)
++        if transition_priors is None:
++            return costs.crossover*(dm+dp)
++        wm, wp = transition_priors[int(axis[index])]['weights']
++        return costs.crossover*(wm*dm+wp*dp)
++
+     layers, back, emissions, forwards = [], [], [], []
+     previous_codes = all_codes
+     previous_scores = np.zeros(len(all_codes))
+@@ -340,7 +379,7 @@ def infer_chromosome(intervals, siblings, candidate_positions=None, genotypes=No
+             codes = np.unique(np.r_[_neighbors(previous_codes, count), np.uint64(seed)])
+         emit = emission(codes, i)
+         choices = (np.zeros((1, len(codes))) if i == 0 else previous_scores[:, None]
+-                   + (exact_edges if exact else costs.crossover*crossover_distances(previous_codes, codes, count)))
++                   + edge_costs(i, previous_codes, codes))
+         parents = choices.argmin(axis=0)
+         scores = choices[parents, np.arange(len(codes))]+emit
+         if not np.isfinite(scores).any():
+@@ -363,7 +402,7 @@ def infer_chromosome(intervals, siblings, candidate_positions=None, genotypes=No
+     # chromosome. A tie is never turned into a confident first-kit vote.
+     backwards = [np.zeros(len(layer)) for layer in layers]
+     for i in range(len(layers)-2, -1, -1):
+-        edges = exact_edges if exact else costs.crossover*crossover_distances(layers[i], layers[i+1], count)
++        edges = edge_costs(i+1, layers[i], layers[i+1])
+         backwards[i] = (edges+emissions[i+1]+backwards[i+1]).min(axis=1)
+     decoded = sharing(path, count, pairs)
+     inferred_intervals, events, corrections, candidate_reviews = [], [], [], []
+@@ -397,30 +436,42 @@ def infer_chromosome(intervals, siblings, candidate_positions=None, genotypes=No
+             changes.extend(dict(sibling=siblings[int(k)], parent=parent) for k in np.flatnonzero(changed))
+         # Compare every globally tied edge to the selected event explanation.
+         edge_scores = (forwards[i-1][:, None]
+-                       + (exact_edges if exact else costs.crossover*crossover_distances(layers[i-1], layers[i], count))
++                       + edge_costs(i, layers[i-1], layers[i])
+                        + emissions[i]+backwards[i])
+         tied_edges = np.argwhere(np.isclose(edge_scores, best_score, atol=1e-8, rtol=0))
+         possible_siblings, possible_event_counts = set(), set()
++        possible_axes = {}
+         for left, right in tied_edges:
+             lm, lp = inheritance_bits([layers[i-1][left], layers[i][right]], count)
+             count_changes = 0
+-            for bits in (lm, lp):
++            for axis_index, bits in enumerate((lm, lp), 1):
+                 changed = bits[0] != bits[1]
+                 if changed.sum() > count/2:
+                     changed = ~changed
+                 count_changes += int(changed.sum())
+-                possible_siblings.update(siblings[int(k)] for k in np.flatnonzero(changed))
++                possible = list(np.flatnonzero(changed))
+                 if changed.sum() and changed.sum() == count/2:
+-                    possible_siblings.update(siblings[int(k)] for k in np.flatnonzero(~changed))
++                    possible.extend(np.flatnonzero(~changed))
++                possible_siblings.update(siblings[int(k)] for k in possible)
++                if transition_priors is not None:
++                    for k in possible:
++                        possible_axes.setdefault(siblings[int(k)], set()).add('parent'+str(axis_index))
+             possible_event_counts.add(count_changes)
+         ambiguous = complement_tie or len(possible_siblings) != len({x['sibling'] for x in changes}) or len(possible_event_counts) != 1
+         review = dict(position_bp=int(a), changes=changes,
+             possible_siblings=sorted(possible_siblings), possible_event_counts=sorted(possible_event_counts),
+             assignment_ambiguous=bool(ambiguous), search_exact=exact)
++        if transition_priors is not None:
++            review['transition_prior'] = transition_priors[int(a)]
++            review['possible_parent_axes'] = {name: sorted(axes) for name, axes in sorted(possible_axes.items())}
++            review['transition_cost'] = float(sum(costs.crossover *
++                transition_priors[int(a)]['weights'][0 if change['parent'] == 'parent1' else 1]
++                for change in changes))
+         candidate_reviews.append(review)
+         if changes:
+             events.append(review)
+-    return dict(status='experimental', search='exact' if exact else 'bounded_beam',
++    return dict(status='experimental', transition_mode='fixed' if transition_priors is None else 'map_weighted',
++        search='exact' if exact else 'bounded_beam',
+         search_exact=exact, beam_width=None if exact else beam_width,
+         objective=best_score, costs=vars(costs), anchor_consistent=anchor_consistent, anchor_nir=anchor_nir,
+         siblings=siblings, intervals=inferred_intervals, events=events, corrections=corrections,
+diff --git a/vp_recombination.py b/vp_recombination.py
+index 26442a3..388678e 100644
+--- a/vp_recombination.py
++++ b/vp_recombination.py
+@@ -10,6 +10,7 @@ from functools import lru_cache
+ from itertools import combinations
+ from math import ceil
+ import json
++from io import BytesIO
+ import os
+ from pathlib import Path
+ import tarfile
+@@ -152,26 +153,52 @@ def single_event_siblings(before, after, siblings):
+ 
+ @lru_cache(maxsize=3)
+ def _load_map_series(archive_path, series):
+-    """Read one complete map series once; immutable arrays shared by workers."""
++    """Read a complete combined or EUR map series; immutable shared arrays."""
++    if series not in ('sexavg', 'female', 'male'):
++        raise ValueError('Map series must be sexavg, female or male')
+     maps = {}
+-    with tarfile.open(archive_path, 'r:gz') as archive:
+-        for chrom in range(1, 23):
+-            member = archive.extractfile(f'Refined_genetic_map_b37/{series}_chr{chrom}.txt')
+-            if member is None:
+-                raise ValueError(f'Missing {series} chromosome {chrom} map')
+-            with member:
+-                frame = pd.read_csv(member, sep='\t')
+-            bp = frame['pos'].to_numpy(dtype=np.int64, copy=True)
+-            cm = frame['cM'].to_numpy(dtype=float, copy=True)
+-            if (len(bp) < 2 or not bool(frame['chr'].eq(f'chr{chrom}').all())
+-                    or not np.isfinite(cm).all() or np.any(cm < 0)
+-                    or np.any(np.diff(bp) <= 0) or np.any(np.diff(cm) < 0)):
+-                raise ValueError(f'Invalid {series} chromosome {chrom} map')
+-            bp.flags.writeable = cm.flags.writeable = False
+-            maps[chrom] = (bp, cm)
++    names = {f'{series}_chr{chrom}.txt': chrom for chrom in range(1, 23)}
++
++    def read_map(stream, chrom):
++        frame = pd.read_csv(stream, sep='\t')
++        bp = frame['pos'].to_numpy(dtype=np.int64, copy=True)
++        cm = frame['cM'].to_numpy(dtype=float, copy=True)
++        if (len(bp) < 2 or not bool(frame['chr'].astype(str).eq(f'chr{chrom}').all())
++                or not np.isfinite(cm).all() or np.any(cm < 0)
++                or np.any(np.diff(bp) <= 0) or np.any(np.diff(cm) < 0)):
++            raise ValueError(f'Invalid {series} chromosome {chrom} map')
++        bp.flags.writeable = cm.flags.writeable = False
++        if chrom in maps:
++            raise ValueError(f'Duplicate {series} chromosome {chrom} map')
++        maps[chrom] = (bp, cm)
++
++    path = Path(archive_path)
++    if path.is_dir():
++        for name, chrom in names.items():
++            members = list(path.rglob(name))
++            if len(members) != 1:
++                raise ValueError(f'Expected exactly one {name} in {path}')
++            read_map(members[0], chrom)
++    else:
++        # Sequential traversal avoids repeatedly decompressing the archive
++        # from its start. Never extract member paths to disk.
++        with tarfile.open(path, 'r|gz') as archive:
++            for member in archive:
++                name = Path(member.name).name
++                if member.isfile() and name in names:
++                    with archive.extractfile(member) as stream:
++                        read_map(BytesIO(stream.read()), names[name])
++    if len(maps) != 22:
++        raise ValueError(f'Missing {series} maps: {sorted(set(range(1, 23))-set(maps))}')
+     return maps
+ 
+ 
++def load_map_series(archive_path=None, series='sexavg'):
++    """Validated, thread-safe, cached Build 37 cumulative maps."""
++    with _map_lock:
++        return _load_map_series(str(Path(archive_path or DEFAULT_ARCHIVE).resolve()), series)
++
++
+ def map_separation(chromosome, start, end, archive_path=None, series='sexavg'):
+     """Population map context only; never a hard RP grouping threshold."""
+     if chromosome not in range(1, 23):
+@@ -179,8 +206,7 @@ def map_separation(chromosome, start, end, archive_path=None, series='sexavg'):
+     if series not in ('sexavg', 'female', 'male'):
+         raise ValueError('Map series must be sexavg, female or male')
+     try:
+-        with _map_lock:
+-            bp, cm = _load_map_series(str(archive_path or DEFAULT_ARCHIVE), series)[chromosome]
++        bp, cm = load_map_series(archive_path, series)[chromosome]
+     except (OSError, ValueError, KeyError, tarfile.TarError) as error:
+         return None, f'map_unavailable: {error}'
+     if min(start, end) < bp[0] or max(start, end) > bp[-1]:
+diff --git a/vp_rp_pipeline.py b/vp_rp_pipeline.py
+index 69b25d8..245750a 100644
+--- a/vp_rp_pipeline.py
++++ b/vp_rp_pipeline.py
+@@ -8,6 +8,7 @@ from vp_fir_quality import annotate_fir_quality
+ from vp_joint_inference import InferenceCosts, annotate_nir_support, infer_chromosome
+ from vp_recombination import inheritance_consistent
+ from vp_rp_uncertainty import center_unsupported_nir_bridges
++from vp_rp_priors import TransitionPrior, build_transition_priors
+ 
+ 
+ def encode_genotypes(frame, siblings):
+@@ -76,7 +77,8 @@ def count_conflicts(intervals, siblings):
+ 
+ 
+ def infer_rp_path(original, decisions, siblings, genotypes, map_bp, map_cm,
+-                  fir_snp_min, fir_cutoff, mismatch_distance_kb, grid='groups'):
++                  fir_snp_min, fir_cutoff, mismatch_distance_kb, grid='groups', *,
++                  chromosome=None, transition_prior=None):
+     """Candidate construction precedes this pass; only this pass chooses final RPs."""
+     if grid not in ('groups', 'observed'):
+         raise ValueError('Expected groups or observed candidate grid')
+@@ -89,18 +91,25 @@ def infer_rp_path(original, decisions, siblings, genotypes, map_bp, map_cm,
+                          and original[0]['start_bp'] < d['position_bp'] < original[-1]['end_bp']})
+     if grid == 'observed':
+         candidates = sorted({r['start_bp'] for r in intervals[1:]})
+-    result = infer_chromosome(intervals, siblings, candidates, genotypes, InferenceCosts())
++    transition_prior = transition_prior or TransitionPrior()
++    def decode(rows, grid_positions, bridges=()):
++        priors = build_transition_priors(chromosome, grid_positions, genotypes,
++            (original[0]['start_bp'], original[-1]['end_bp']), transition_prior, bridges)
++        return infer_chromosome(rows, siblings, grid_positions, genotypes, InferenceCosts(),
++                                transition_priors=priors)
++    result = decode(intervals, candidates)
+     prepared, centered_candidates, bridges = center_unsupported_nir_bridges(
+         intervals, siblings, candidates, nir_support, decoded=result['intervals'])
+     if bridges:
+-        result = infer_chromosome(prepared, siblings, centered_candidates, genotypes, InferenceCosts())
++        result = decode(prepared, centered_candidates, bridges)
+         candidates = centered_candidates
+     for review in bridges:
+         events = [e for e in result['events'] if e['position_bp'] == review['position_bp']]
+         review['decoded_changes'] = [change for e in events for change in e['changes']]
+         review['decoded_single_crossover'] = (len(review['decoded_changes']) == 1
+             and review['decoded_changes'][0]['sibling'] in review['possible_siblings'])
+-    result.update(uncertain_transition_reviews=bridges, fir_evidence_reviews=fir_quality,
++    result.update(transition_prior_model=transition_prior.metadata(),
++        uncertain_transition_reviews=bridges, fir_evidence_reviews=fir_quality,
+         candidate_grid='supplied_RP_groups' if grid == 'groups' else 'observed_boundaries_with_centered_uncertainty',
+         candidate_positions=candidates, applied_quality_reviews=applied,
+         nir_support_intervals=nir_support,
+@@ -122,6 +131,10 @@ def inferred_rp_labels(result, assign):
+         uncertainty = [f"Assignment ambiguous: {event['assignment_ambiguous']}",
+                        'Possible siblings: '+', '.join(event['possible_siblings']),
+                        'Possible crossover counts: '+str(event['possible_event_counts'])]
++        prior = event.get('transition_prior')
++        if prior is not None:
++            uncertainty.append(f"RP map status: {prior['map_status']}; bracket: {prior['bracket']}; "
++                f"parent1 / parent2 cM: {prior['parent1_cm']} / {prior['parent2_cm']}")
+         for review in result['uncertain_transition_reviews']:
+             if review['position_bp'] == event['position_bp']:
+                 uncertainty.append(f"Midpoint placement within {review['start_bp']}–{review['end_bp']} bp; exact crossover unresolved")
+diff --git a/vp_rp_priors.py b/vp_rp_priors.py
+new file mode 100644
+index 0000000..3fe0090
+--- /dev/null
++++ b/vp_rp_priors.py
+@@ -0,0 +1,191 @@
++"""Optional Bhérer map-derived crossover costs for the joint RP decoder.
++
++This module changes only the transition prior. The scanner and the
++chromosome-wide evidence/anchor policy are deliberately unchanged.
++"""
++from dataclasses import dataclass
++from pathlib import Path
++import tarfile
++
++import numpy as np
++
++from vp_recombination import DEFAULT_ARCHIVE, load_map_series
++
++
++MODES = ('fixed', 'bherer_sex_specific', 'bherer_sex_average')
++
++
++@dataclass(frozen=True)
++class TransitionPrior:
++    mode: str = 'fixed'
++    archive_path: str = ''
++    reference_cm: float = 0.01
++    minimum_cm: float = 1e-6
++    strength: float = 1.0
++
++    def validate(self):
++        if self.mode not in MODES:
++            raise ValueError('RP_TRANSITION_MODE must be one of ' + ', '.join(MODES))
++        if (not np.isfinite(self.reference_cm) or not np.isfinite(self.minimum_cm)
++                or not 0 < self.minimum_cm <= self.reference_cm <= 100):
++            raise ValueError('Require 0 < RP_MAP_MIN_CM <= RP_MAP_REFERENCE_CM <= 100')
++        if not np.isfinite(self.strength) or not 0 <= self.strength <= 1:
++            raise ValueError('RP_MAP_STRENGTH must be between 0 and 1')
++
++    @property
++    def path(self):
++        return str(Path(self.archive_path or DEFAULT_ARCHIVE).expanduser().resolve())
++
++    @property
++    def series(self):
++        if self.mode == 'bherer_sex_specific':
++            return ('female', 'male')
++        return ('sexavg', 'sexavg')
++
++    def metadata(self):
++        return dict(mode=self.mode, archive_path=self.path if self.mode != 'fixed' else None,
++                    build=37, reference_cm=self.reference_cm,
++                    minimum_cm=self.minimum_cm, strength=self.strength,
++                    parent1_map=self.series[0] if self.mode != 'fixed' else None,
++                    parent2_map=self.series[1] if self.mode != 'fixed' else None,
++                    score_policy='relative_log_odds_scaled_to_reference_cm',
++                    uncovered_policy='fixed_cost_both_axes',
++                    parent_identity='anonymous; map-oriented axes are hypotheses')
++
++    def load(self):
++        """Preflight map files; missing/corrupt files fail, not silent fallback."""
++        self.validate()
++        if self.mode == 'fixed':
++            return {}
++        try:
++            return {series: load_map_series(self.path, series) for series in set(self.series)}
++        except (tarfile.TarError, KeyError) as error:
++            raise ValueError('Invalid Bhérer map: '+str(error)) from error
++
++
++def transition_prior_from_config(config):
++    """Both the app and diagnostic CLI use this same configuration adapter."""
++    def get(key, default):
++        return config.get(key, default) if isinstance(config, dict) else getattr(config, key, default)
++    prior = TransitionPrior(
++        mode=get('RP_TRANSITION_MODE', 'fixed'),
++        archive_path=get('RP_BHERER_MAP_PATH', '') or '',
++        reference_cm=float(get('RP_MAP_REFERENCE_CM', 0.01)),
++        minimum_cm=float(get('RP_MAP_MIN_CM', 1e-6)),
++        strength=float(get('RP_MAP_STRENGTH', 1.0)))
++    prior.validate()
++    return prior
++
++
++def recombination_fraction(distance_cm):
++    """Odd-switch probability per meiosis under Haldane's map function."""
++    d = np.asarray(distance_cm, dtype=float)
++    if not np.isfinite(d).all() or np.any(d < 0):
++        raise ValueError('Genetic distance must be finite and nonnegative')
++    return -0.5*np.expm1(-2*d/100.0)
++
++
++def relative_switch_cost(distance_cm, prior):
++    """Log odds normalized so a switch over reference_cm costs 1 legacy unit.
++
++    P(specific flip pattern)/P(no flips) = (r/(1-r))**k.
++    The omitted no-flip term cancels within one candidate grid.
++    The scale is experimental, NOT a calibrated likelihood of genotype calls.
++    """
++    if not np.isfinite(distance_cm) or distance_cm < 0:
++        raise ValueError('Genetic distance must be finite and nonnegative')
++    effective = max(float(distance_cm), prior.minimum_cm)
++    r = float(recombination_fraction(effective))
++    ref = float(recombination_fraction(prior.reference_cm))
++    odds = np.log1p(-r)-np.log(r)
++    ref_odds = np.log1p(-ref)-np.log(ref)
++    # Very long intervals can round to r=.5, a nonnegative zero cost.
++    return float((1-prior.strength)+prior.strength*odds/ref_odds), r, effective
++
++
++def candidate_brackets(candidates, genotypes, domain, bridges=()):
++    """Conditional localization windows for the current candidate grid.
++
++    Ordinary boundary p uses the last pair-callable locus < p and first
++    >= p. A midpoint review uses its explicit uncertainty interval instead.
++    Split overlapping windows at the midpoint between candidate positions.
++    This never presents a raw-marker bracket as a confidence interval.
++    """
++    candidates = sorted(set(map(int, candidates)))
++    first, last = map(int, domain)
++    positions = np.array([], dtype=np.int64)
++    if genotypes is not None:
++        raw_positions, calls = map(np.asarray, genotypes)
++        # Sites with at least two called siblings bound a pair observation.
++        positions = raw_positions[np.count_nonzero(calls != 3, axis=1) >= 2]
++    bridge_by_position = {int(row['position_bp']): row for row in bridges}
++    output = []
++    for p in candidates:
++        bridge = bridge_by_position.get(p)
++        if bridge is not None:
++            a, b = int(bridge['start_bp']), int(bridge['end_bp'])
++            source = 'centered_uncertainty_window'
++        else:
++            j = int(np.searchsorted(positions, p, side='left'))
++            if j == 0 or j == len(positions):
++                output.append(dict(position_bp=p, bracket=None, bracket_source='missing_called_flank'))
++                continue
++            a, b = int(positions[j-1]), int(positions[j])
++            source = 'adjacent_pair_callable_SNPs'
++        bounds = [max(a, first), min(b, last)]
++        output.append(dict(position_bp=p, bracket=bounds if bounds[0]<bounds[1] else None,
++                           bracket_source=source, bracket_partitioned=bounds != [a,b]))
++    # Do not truncate ordinary adjoining SNP gaps. Partition only actual
++    # overlaps, including two candidates inside a single raw SNP gap.
++    valid = [row for row in output if row['bracket'] is not None]
++    for left, right in zip(valid, valid[1:]):
++        if left['bracket'][1] > right['bracket'][0]:
++            midpoint = (left['position_bp']+right['position_bp'])//2
++            cut = max(right['bracket'][0], min(left['bracket'][1], midpoint))
++            left['bracket'][1] = cut
++            right['bracket'][0] = cut
++            left['bracket_partitioned'] = right['bracket_partitioned'] = True
++    for row in valid:
++        if row['bracket'][0] >= row['bracket'][1]:
++            row.update(bracket=None, bracket_source='empty_bracket')
++    return output
++
++
++def build_transition_priors(chromosome, candidates, genotypes, domain, prior, bridges=()):
++    """Return per-boundary switch multipliers and complete JSON audit records."""
++    if not isinstance(prior, TransitionPrior):
++        raise TypeError('Expected TransitionPrior')
++    prior.validate()
++    if prior.mode == 'fixed':
++        return None
++    if chromosome not in range(1, 23):
++        raise ValueError('Bhérer transition priors require autosomes 1–22')
++    maps = prior.load()
++    output = {}
++    for record in candidate_brackets(candidates, genotypes, domain, bridges):
++        weights = [1.0, 1.0]
++        distances = [None, None]
++        probabilities = [None, None]
++        effective = [None, None]
++        status = 'missing_bracket'
++        if record['bracket'] is not None:
++            a, b = record['bracket']
++            status = 'available'
++            for i, series in enumerate(prior.series):
++                bp, cm = maps[series][chromosome]
++                if a < bp[0] or b > bp[-1]:
++                    status = 'outside_map_range'
++                    continue
++                distances[i] = float(np.interp(b, bp, cm)-np.interp(a, bp, cm))
++            # If either axis is unavailable, do not infer parental sex from
++            # coverage differences or extrapolate unobserved map positions.
++            if status == 'available':
++                for i, distance in enumerate(distances):
++                    weights[i], probabilities[i], effective[i] = relative_switch_cost(distance, prior)
++        record.update(map_status=status, parent1_cm=distances[0], parent2_cm=distances[1],
++                      parent1_r=probabilities[0], parent2_r=probabilities[1],
++                      effective_cm=effective, weights=weights,
++                      floor_applied=[d is not None and e is not None and d < e
++                                     for d,e in zip(distances,effective)])
++        output[record['position_bp']] = record
++    return output

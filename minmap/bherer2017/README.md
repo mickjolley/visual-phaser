@@ -109,3 +109,11 @@ state changes. It does not by itself justify merging endpoints, establish an
 exact crossover coordinate, or supply an endpoint confidence interval. No new
 RP thresholds are introduced by including this dataset. See
 [the implemented RP rules](../../RECOMBINATION_README.md#optional-rp-event-rules).
+
+## Optional chromosome-wide transition scoring
+
+The chromosome-wide inference engine can now use the female and male
+series (or the sex-average control) as boundary-specific crossover costs.
+The existing archive is sufficient; an optional European-only archive
+or extracted directory is also supported. See
+[the map-inference README](../../BHERER_INFERENCE_README.md).
