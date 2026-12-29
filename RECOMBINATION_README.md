@@ -327,3 +327,239 @@ the input bands and tables unchanged.
 A sound interpretation first checks whether the sibling sharing states and proposed transitions fit a consistent inheritance model. It then uses marker support, uncertainty intervals, distance, and cousin evidence to assess competing explanations.
 
 When the data cannot distinguish alternatives, retaining uncertainty is more informative than forcing an exact coordinate or sibling assignment. A displayed recombination point should be understood as an estimate supported by the available evidence.
+
+The Chr19 test produced a particularly interesting result: **the Bhérer maps support the proposed two-crossover solution, but cannot establish the second crossover without an additional inheritance constraint.**
+
+I used the existing inference engine, your `drt.xlsx` raw SNP data, the 1 cM / 75 SNP decision audit, and the combined Bhérer Build 37 maps shipped with Visual Phaser.
+
+## **1. Comparison using the existing RP grid**
+
+Chr19 coverage: 34.000–53.004 Mb, containing 4,473 complete SNP triplets.
+
+| Inference method        | Crossovers | Incompatible SNP calls |
+| ----------------------- | ---------- | ---------------------- |
+| Fixed crossover penalty | 5          | 10                     |
+| Bhérer sex-averaged     | 5          | 10                     |
+| Bhérer sex-specific     | 5          | 10                     |
+
+All three methods retained the same assignments:
+
+| Position (Mb) | Sibling |
+| ------------- | ------- |
+| 34.436        | Ray     |
+| 36.849        | Diane   |
+| 49.287        | Diane   |
+| 51.454        | Diane   |
+| 52.216        | Diane   |
+
+The map alone cannot discover a crossover at a position absent from the supplied RP grid.
+
+## **2. Raw-SNP-based discovery near 51.4 Mb**
+
+I then allowed every SNP gap to be a possible crossover location within the disputed region.
+
+- Range: 51,136,844–51,699,614 bp
+- Complete SNP triplets: 225
+- Candidate RP locations: 224
+- Known flanking inheritance states retained
+- Interior segment assignments left unknown
+
+## **Selected crossover locations**
+
+Chr19 · GRCh37 · Positions in Mb
+
+Ray
+
+Tom
+
+| Method        | Crossovers | Incompatible SNP calls | Objective cost |
+| ------------- | ---------- | ---------------------- | -------------- |
+| Fixed penalty | 2          | 0                      | 2.000          |
+| Sex-averaged  | 2          | 0                      | 1.337          |
+| Sex-specific  | 2          | 0                      | 1.259          |
+
+The fixed-penalty solution has numerous equally optimal crossover locations. Both Bhérer methods select the same two specific SNP gaps.
+
+The objective costs are experimental scoring units, not calibrated likelihoods.
+
+## **3. Local recombination rates at the selected RPs**
+
+|                         | Ray crossover | Tom crossover |
+| ----------------------- | ------------- | ------------- |
+| Bracket start           | 51,377,163    | 51,525,703    |
+| Bracket end             | 51,379,893    | 51,530,693    |
+| Bracket width           | 2,730 bp      | 4,990 bp      |
+| Female genetic distance | 0.31370 cM    | 0.29381 cM    |
+| Male genetic distance   | 0.01065 cM    | 0.26063 cM    |
+| Female rate             | 114.9 cM/Mb   | 58.9 cM/Mb    |
+| Male rate               | 3.9 cM/Mb     | 52.2 cM/Mb    |
+| Female/male rate ratio  | **29.45**     | **1.13**      |
+
+The first crossover falls in a particularly strong female recombination hotspot. The second falls in a region of high recombination activity for both sexes.
+
+The sex-specific decoder selects both events on the female-map-oriented parental axis.
+
+This is supportive of a maternal interpretation, but does not independently establish parental identity.
+
+## **4. Sensitivity to the map weighting**
+
+I also varied the new configuration parameters.
+
+| `RP_MAP_REFERENCE_CM` | `RP_MAP_STRENGTH` | Ray RP (Mb) | Tom RP (Mb) |
+| --------------------- | ----------------- | ----------- | ----------- |
+| 0.001                 | 1.0               | 51.380      | 51.531      |
+| 0.010                 | 0.5               | 51.380      | 51.531      |
+| 0.010                 | 1.0               | 51.380      | 51.531      |
+| 0.100                 | 1.0               | 51.380      | 51.531      |
+
+The selected solution was stable across these settings, with zero incompatible SNP calls in each case.
+
+There is no immediate reason to change our current defaults:
+
+```python
+RP_MAP_REFERENCE_CM = 0.01
+RP_MAP_MIN_CM = 0.000001
+RP_MAP_STRENGTH = 1.0
+```
+
+## **5. The most important result: removing the flank constraints**
+
+I repeated the raw-SNP inference while selectively removing the assumed flanking inheritance states.
+
+| Available constraints | Inferred crossovers | Incompatible SNP calls |
+| --------------------- | ------------------- | ---------------------- |
+| Neither flank         | Ray                 | 0                      |
+| Left flank only       | Ray                 | 0                      |
+| Right flank only      | Ray, Tom            | 0                      |
+| Both flanks           | Ray, Tom            | 0                      |
+
+The decisive right-hand constraint is:
+
+| Sibling pair | IBD state |
+| ------------ | --------- |
+| Diane–Tom    | FIR       |
+| Diane–Ray    | HIR       |
+| Tom–Ray      | HIR       |
+
+Under the selected two-event solution, the inferred inheritance sequence is:
+
+Before Ray RP
+
+HIR
+
+NIR
+
+HIR
+
+Between RPs
+
+HIR
+
+HIR
+
+NIR
+
+After Tom RP
+
+FIR
+
+HIR
+
+HIR
+
+Pair order, top to bottom: Diane–Tom, Diane–Ray, Tom–Ray.Ray switches near 51.380 Mb; Tom switches near 51.531 Mb.
+
+This confirms your earlier suspicion: **the raw sibling genotypes alone do not necessarily expose the second crossover.** Both the one-event and two-event explanations can accommodate every SNP in this window.
+
+We therefore need independent cousin-based evidence to distinguish them.
+
+Also, strictly speaking, these are two crossovers in separate siblings' parental transmissions, rather than a double crossover within one meiosis.
+
+## **6. Implications for the inference engine**
+
+I additionally tested expanding the original 34–53 Mb inference grid with the 224 raw SNP candidate positions while preserving the original segment observations.
+
+That produced six crossovers instead of five, but still retained ten incompatible SNP calls and did not recover the desired local two-event solution.
+
+Consequently, raw-SNP candidate expansion by itself is insufficient. My recommendation is the following development sequence:
+
+Existing HIR / FIR segmentscannerInitial RP candidate gridRaw SNP triplet analysisAdditional RP candidatesCombined candidate gridVerified cousin matchconstraintsChromosome-wide inferenceBherer sex-specific transitionpriorsSelected and alternative RPassignmentsVisual phasing checker
+
+The next implementation priority should be incorporating **cousin-derived inheritance constraints into the chromosome-wide inference objective**, allowing independently supported assignments to resolve cases such as Chr19.
+
+The present experiment used the available partial Chr19 raw data, not the complete chromosome or all chromosomes. No production code or workbook was modified during the test.
+
+Agreed. The intended workflow is **iterative refinement of a user-curated workbook**, rather than automatic phasing from scratch. I've implemented the first conservative version of that workflow.
+
+VP_Config_GUI.py generatesworkbookUser assigns knowngrandparent segmentsVisual phasing checkerSibling SNP data andMATCH/FIR tablesBherer recombination mapsNew refined workbook +diagnostic logUser reviews uncertainassignments and RPs
+
+## **Default refinement behavior**
+
+| Condition                                   | Action in output workbook                                   |
+| ------------------------------------------- | ----------------------------------------------------------- |
+| Uniquely supported blank assignment         | Fill using the appropriate grandparent color and white font |
+| Ambiguous blank assignment                  | Leave blank                                                 |
+| Potentially incorrect white-font assignment | Retain and flag                                             |
+| Potentially incorrect black-font assignment | Retain and flag for high-confidence review                  |
+| Missing, incorrect or misplaced RP          | Report proposed revision                                    |
+| Multiple equally scoring solutions          | Report alternatives without forcing a choice                |
+
+The input workbook is never overwritten.
+
+## **Implementation**
+
+visual_phaser_workbook_refinement.patch
+
+The patch contains:
+
+- Updated `tools/visual_phasing_checker.py`
+- New modular `tools/workbook_refinement.py`
+- Updated documentation
+- Five regression tests
+
+Apply it from the repository root, assuming the previous Bhérer integration is already installed:
+
+```cmd
+git apply --check visual_phaser_workbook_refinement.patch
+git apply visual_phaser_workbook_refinement.patch
+```
+
+### **Normal usage**
+
+```cmd
+python tools/visual_phasing_checker.py --input "siblings.xlsx"
+```
+
+Creates:
+
+```plaintext
+siblings_refined.xlsx
+check_result.log
+```
+
+An existing refined workbook is not overwritten; subsequent copies receive a numeric suffix.
+
+### **Include raw SNP evidence**
+
+```cmd
+python tools/visual_phasing_checker.py --input "siblings.xlsx" --raw-snps "drt.xlsx"
+```
+
+### **Preserve the previous report-only behavior**
+
+```cmd
+python tools/visual_phasing_checker.py --input "siblings.xlsx" --check-only
+```
+
+## **Validation**
+
+- Five new refinement tests passed.
+- Ten existing checker tests passed.
+- Tested against your `siblings 6(3).xlsx`.
+- The conservative fill criteria left that workbook unchanged while flagging competing assignments for review.
+- The output passed ZIP integrity testing and reopened successfully.
+
+**An important remaining limitation:** the first named-grandparent decoder evaluates existing mapped phase columns. It reports newly discovered candidate RPs but does not yet automatically insert or resize RP columns. That structural refinement should be the next development stage, particularly given the Chr19 example.
+
+I have not pushed the changes to GitHub or rerun the full pytest suite.
+

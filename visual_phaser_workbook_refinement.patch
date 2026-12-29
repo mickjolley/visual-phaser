@@ -1,0 +1,810 @@
+diff --git a/tools/visual_phasing_checker.md b/tools/visual_phasing_checker.md
+index 4d19c18..67bb28e 100644
+--- a/tools/visual_phasing_checker.md
++++ b/tools/visual_phasing_checker.md
+@@ -2,7 +2,7 @@
+ 
+ **Technical description and user guide**  
+ Companion module: `visual_phasing_checker.py`  
+-Revision: optional raw SNP triplet analysis, 26 December 2026  
++Revision: provisional workbook refinement, 28 December 2026
+ Related project: [Visual Phaser — mickjolley/visual-phaser](https://github.com/mickjolley/visual-phaser)
+ 
+ ## 1. Purpose
+@@ -11,7 +11,7 @@ Visual Phaser generates Excel workbooks from DNA comparisons between siblings, w
+ 
+ Those edits can leave a workbook visually plausible but internally inconsistent. For example, an RP may name one sibling while the colors of another sibling change at that boundary. A copied cell may display the name of a grandparent but retain the color of a different grandparent. An assigned fully identical region may disagree with the original pairwise chromosome comparison.
+ 
+-`visual_phasing_checker.py` is a standalone, **read-only consistency checker** intended to be run repeatedly as a visual phasing workbook is developed. It can validate the edited workbook without reopening the original raw DNA files, or optionally test its phase assignments against three siblings' raw genotypes.
++`visual_phasing_checker.py` is a standalone, **consistency checker and new-copy refinement tool** intended to be run repeatedly as a visual phasing workbook is developed. It can validate the edited workbook without reopening the original raw DNA files, or optionally test its phase assignments against three siblings' raw genotypes.
+ 
+ Its objectives are to:
+ 
+@@ -24,7 +24,89 @@ Its objectives are to:
+ - Produce a human-readable diagnostic report on standard output and in a text log.
+ - Make the same results available programmatically for later integration into Visual Phaser.
+ 
+-**The checker does not repair or save the workbook.** A finding identifies a location to investigate; it does not select a replacement assignment, change an RP, or determine the underlying SNP genotype.
++**The source workbook is never modified.** The default command creates a separate refined copy, applying only conservative blank-cell fills. Existing assignments and RP labels/columns remain unchanged; other findings identify locations requiring review. The programmatic checking API and `--check-only` retain the read-only behavior.
++
++### 1.1 Intended iterative workflow
++
++1. Generate a fresh visual phasing workbook with VP_Config_GUI.py.
++2. Assign grandparents wherever independently identified IBD cousins permit. Use
++   explicit black font for higher-confidence assignments and white for provisional
++   assignments. Leave the remaining phase cells blank.
++3. Run the checker. The new `*_refined.xlsx` copy retains all existing populated
++   assignments and RPs, fills supported blanks in white font, and logs competing
++   assignments, candidate RP problems, and ambiguities.
++4. Inspect the log, especially `REFINE_HIGH_REVIEW` findings, and independently
++   confirm or correct disputed assignments/RPs in the **copy**. Re-run the checker
++   as additional evidence becomes available. Keep the original as a baseline.
++
++```cmd
++python tools/visual_phasing_checker.py --input "siblings.xlsx"
++python tools/visual_phasing_checker.py --input "siblings.xlsx" --output "review.xlsx" --raw-snps "drt.xlsx"
++python tools/visual_phasing_checker.py --input "siblings.xlsx" --check-only
++```
++
++An explicit output must be a fresh .xlsx; implicit output names receive a numeric
++suffix if already present. For new unphased VP output, `--unphased` remains
++report-only. Exit status describes the checks of the original input, not a claim
++that the copy is fully corrected. No matching table, SNP file, GUI configuration
++or input workbook is written. No full openpyxl resave is used: the output archive
++copies all unchanged ZIP members byte-for-byte. Only worksheet cell XML and
++styles required for fills are changed. No fill means a byte-identical workbook
++copy. New fills are logged and white-font provisional.
++
++### 1.2 Method and limitations of the first refinement implementation
++
++The separate `workbook_refinement.py` module performs exact named-grandparent
++state inference (4^N states for 2–5 siblings) over contiguous, mapped existing
++phase cores. It does not canonicalize by complementing the maternal or paternal
++bits, which would destroy actual grandparent identity. Unsupported or unmapped
++cores and Ignore boundaries break inference runs. Existing text/color assignments
++are soft observations, not fixed truth. Explicit black starts at 8 objective
++units for disagreement; ordinary assignments start at 2. Genotype, FIR, other
++segment, and unsupported absence penalties follow the established provisional
++scales. Positive MATCH evidence is at least HIR, not automatically exactly HIR.
++Detected RP text contributes a small soft preference (0.25 per differing sibling).
++Bhérer sex-specific crossover costs are the default; use
++`--refine-transition-mode fixed` or `bherer_sex_average` for comparisons.
++`--refine-bherer-map` selects a different Build 37 archive. The map distance is
++integrated between adjacent mapped cores, a localization window, not a measured
++RP position. Out-of-map brackets use the fixed penalty. Map sex is the labelled
++maternal or paternal side in this workbook, not the child's sex.
++
++All state alternatives are scored with a forward/backward minimum-cost pass.
++A sensitivity pass weakens provisional workbook evidence, drops unmatched
++segment absence, removes RP-label preferences and uses fixed crossover costs.
++A blank cell is proposed only if the same color is favored in both passes with
++a minimum 0.25 objective-unit margin, local positive segment or raw evidence
++exists, local independent evidence has no incompatibility for that color, and
++there is no high-confidence conflict in the core. Unknown, merged, nonempty,
++commented, or unrecognized colored cells are not overwritten (the two standard
++unlabelled VP placeholder fills are allowed). Palette colors are inferred from
++labelled cells; the default unlabelled placeholders cannot outvote them.
++The original cell style is retained except for its inferred fill and white font.
++No per-cousin evidence is independently counted in addition to the user's
++assignment unless separately supplied in a future structured constraint format.
++
++Findings include:
++- `REFINE_FILL`: applied provisional assignment in the copy.
++- `REFINE_AMBIGUOUS`: leave an unassigned cell unfilled.
++- `REFINE_ASSIGNMENT_REVIEW` / `REFINE_HIGH_REVIEW`: candidate correction;
++  retain populated cells, especially high-confidence ones, until reviewed.
++- `REFINE_RP_REVIEW` / `REFINE_RP_ALTERNATIVES`: competing existing-boundary
++  switch sets. No structural edit.
++- `REFINE_RAW_RP_CANDIDATE`: targeted raw-SNP search in a conflicting assigned
++  core. A one-switch or returning two-switch model must improve on the best
++  constant fit, not merely the user's assignment. The existing raw gap check
++  also tests misplaced or split RPs. Candidate brackets are logged, not inserted.
++
++These are experimental objective weights and score margins, **not** calibrated
++posterior probabilities or proof of a true crossover. The initial named-state
++decoder is limited to the existing mapped column grid; raw discoveries are
++review suggestions, not automatically reinserted into the global grid.
++Mapping from numeric tables can be uncertain. High-confidence assignments
++are never automatically corrected. Independent cousin data, exact full-genome
++coordinates, and a general expanded-grid decoder would be subsequent refinements.
++
+ 
+ ---
+ 
+@@ -32,7 +114,7 @@ Its objectives are to:
+ 
+ ### Requirements
+ 
+-- Python 3.8 or later. The source was checked for Python 3.8 syntax compatibility; execution tests for the initial release used Python 3.12.
++- The read-only checker remains Python 3.8-compatible. New-copy named refinement uses the Visual Phaser project modules and NumPy/pandas; test it with the current project Python 3.12 environment.
+ - `openpyxl` to read the XLSX workbook, worksheet styles, merged ranges, column dimensions, and embedded drawing information.
+ - `Pillow` for the optional image-based comparison (enabled by default).
+ 
+@@ -44,7 +126,7 @@ python -m pip install openpyxl pillow
+ 
+ For an older Python installation, use versions of the dependencies that support that Python release.
+ 
+-The checker does not require Microsoft Excel, LibreOffice, pandas, a GEDCOM file, a genetic map, or an internet connection. It reads an existing workbook directly.
++The read-only checker does not require Microsoft Excel, LibreOffice, pandas, a GEDCOM file, a genetic map, or an internet connection. New-copy refinement additionally requires the existing Visual Phaser Python dependencies and bundled maps (or fixed mode). It reads an existing workbook directly.
+ 
+ Copy the module into the Visual Phaser project directory, or another directory from which it can be executed.
+ 
+@@ -963,7 +1045,7 @@ Structured CheckResult
+        +----> CLI console and UTF-8 log
+ ```
+ 
+-Loading is deliberately performed in normal openpyxl mode, rather than streaming read-only mode, so that styles, merges, and drawings are available. The **application behavior is read-only**: no workbook save or style modifications are performed. Formula cells are read as cached values (`data_only=True`), not recalculated.
++Loading is deliberately performed in normal openpyxl mode, rather than streaming read-only mode, so that styles, merges, and drawings are available. The **checking API is read-only**: no workbook save or style modifications are performed. The separate refinement writer can create a new copy as described in section 1.1. Formula cells are read as cached values (`data_only=True`), not recalculated.
+ 
+ ---
+ 
+diff --git a/tools/visual_phasing_checker.py b/tools/visual_phasing_checker.py
+index 98de03b..2a3aa72 100644
+--- a/tools/visual_phasing_checker.py
++++ b/tools/visual_phasing_checker.py
+@@ -1,5 +1,5 @@
+ #!/usr/bin/env python3
+-"""Read-only Visual Phaser XLSX consistency checker (Python 3.8+).
++"""Visual Phaser XLSX checker and conservative refinement of a new copy.
+ 
+ Usage:
+     python visual_phasing_checker.py --input "siblings 6(1).xlsx"
+@@ -18,8 +18,8 @@ layout options if a hand-edited workbook cannot be auto-detected.
+ 
+ Optional raw SNP triplet mode uses raw genotypes and physical cores inferred
+ from numeric pairwise tables, with an optional coordinate-map CSV override. It compares all three genotypes simultaneously.
+-The checker
+-does not repair, save, or otherwise modify the workbook. Chromosome X is
++The checker never modifies the input workbook. By default the CLI writes a
++new refined copy; --check-only retains the report-only workflow. Chromosome X is
+ not tested using autosomal rules. See --help for options and exit codes.
+ """
+ from __future__ import annotations
+@@ -121,6 +121,7 @@ class CheckResult:
+     stats: List[SheetStats] = field(default_factory=list)
+     notes: List[str] = field(default_factory=list)
+     snp_maps: Dict[int, List[SNPCore]] = field(default_factory=dict)
++    refinement_edits: list = field(default_factory=list)
+ 
+     def add(self, level, code, sheet, location, message):
+         self.issues.append(Issue(level, code, sheet, location, message))
+@@ -360,10 +361,12 @@ def infer_palette(views, result):
+                 color = view.color(row, col)
+                 if not color:
+                     continue
+-                counts[side][color] += 1
+                 raw = clean(view.cell(row, col).value)
+                 label = gp_name(raw)
+                 if label:
++                    # Unlabelled engine placeholder colors must not outvote
++                    # the actual grandparent palette in a partial workbook.
++                    counts[side][color] += 1
+                     texts.setdefault(color, Counter())[label] += 1
+                     originals.setdefault(label, raw.split("(", 1)[0].strip())
+     sides = {s: {color for color, _ in counts[s].most_common(2)} for s in SIDES}
+@@ -1577,7 +1580,9 @@ def check_open_workbook(wb, *, source_name="<open workbook>", name_col=None,
+                         raw_snps=None, raw_genotypes=None, snp_map=None,
+                         snp_cluster_bp=100000, snp_min_cluster=3,
+                         rp_group_bp=400000, segment_join_bp=100000, rp_pad_bp=100000,
+-                        phase_assigned=True, check_tables=True):
++                        phase_assigned=True, check_tables=True, refine=False,
++                        refinement_transition_mode="bherer_sex_specific",
++                        refinement_bherer_map=None):
+     """Core API for Visual Phaser and the CLI. Returns CheckResult.
+ 
+     The caller owns wb and all genotype inputs. No save, close, printing, or
+@@ -1666,6 +1671,15 @@ def check_open_workbook(wb, *, source_name="<open workbook>", name_col=None,
+         result.add("ERROR", "NO_AUTOSOMES", "", "", "No readable autosomal phase sheets.")
+         return result
+     palette = infer_palette(usable, result) if phase_assigned else None
++    if refine and palette is not None:
++        try:
++            from .workbook_refinement import plan_sheet, TransitionPrior
++        except ImportError:
++            from workbook_refinement import plan_sheet, TransitionPrior
++        prior = TransitionPrior(refinement_transition_mode, str(refinement_bherer_map or ''))
++        prior.load()
++        result.notes.append("Refinement: named-state soft evidence, " + prior.mode +
++                            "; provisional fills only, all populated assignments and RPs preserved.")
+     available = {chromosome_number(view.ws.title) for view, _, _ in usable}
+     if set(manual) - available:
+         raise ValueError("SNP map refers to unavailable phase sheets: {}".format(sorted(set(manual)-available)))
+@@ -1698,6 +1712,7 @@ def check_open_workbook(wb, *, source_name="<open workbook>", name_col=None,
+         if chrom in manual:
+             cores = manual[chrom]
+             source = "explicit map override"
++            map_review = False
+             if any(not layout.first_col <= c.column <= end for c in cores):
+                 raise ValueError("SNP map {} contains a column outside the phase blocks".format(ws.title))
+         else:
+@@ -1705,6 +1720,7 @@ def check_open_workbook(wb, *, source_name="<open workbook>", name_col=None,
+                                          join_bp=segment_join_bp, pad_bp=rp_pad_bp)
+             cores = derived.cores
+             source = "numeric tables (provisional)"
++            map_review = any(note.startswith("Large relative-width residual") for note in derived.notes)
+             result.notes.extend("  {} {}".format(ws.title, note) for note in derived.notes)
+             if derived.problem or not cores:
+                 result.add("WARNING" if raw_counts.get(chrom) else "INFO",
+@@ -1726,6 +1742,7 @@ def check_open_workbook(wb, *, source_name="<open workbook>", name_col=None,
+                 check_pair_images(view, layout, end, states, result, stats, digit_width)
+             if check_tables and cores:
+                 check_numeric_cores(view, layout, states, cores, tables, result, stats)
++        markers = []
+         if has_raw and raw_counts[chrom]:
+             order = [list(map(sibling_key, reference.names)).index(sibling_key(n)) for n in layout.names]
+             markers = [SNPMarker(m.rsid, m.position, tuple(m.calls[i] for i in order))
+@@ -1741,6 +1758,14 @@ def check_open_workbook(wb, *, source_name="<open workbook>", name_col=None,
+                            "Raw calls available but no usable phase assignments or coordinate map.")
+         elif has_raw and chrom in manual:
+             result.add("INFO", "RAW_NO_COVERAGE", ws.title, "", "No raw SNP records for this chromosome.")
++        if refine and states is not None:
++            result.refinement_edits.extend(plan_sheet(
++                view, layout, end, palette, cores, tables if check_tables else PairTables(), markers, states, result,
++                prior, allow_fills=not map_review and not any(
++                    issue.code in {"LAYOUT_FALLBACK", "SIBLING_SET_MISMATCH",
++                                   "SIBLING_LABEL_MISMATCH", "VERTICAL_PHASE_MERGE",
++                                   "PALETTE_LOW_CONFIDENCE"}
++                    and issue.sheet in ("",ws.title) for issue in result.issues)))
+     if has_raw:
+         result.notes.append("Raw input coverage: {} of {} autosomes contain raw records.".format(
+             sum(bool(raw_counts[c]) for c in available), len(available)))
+@@ -1782,6 +1807,11 @@ def main(argv=None):
+                                             "--strict); 2=input/processing failure.")
+     parser.add_argument("--input", required=True, type=Path, help="Visual Phaser XLSX workbook")
+     parser.add_argument("--log", default=Path("check_result.log"), type=Path, help="UTF-8 output log")
++    parser.add_argument("--output", type=Path, help="New refined workbook (default: INPUT_refined.xlsx)")
++    parser.add_argument("--check-only", action="store_true", help="Report only; do not create a workbook")
++    parser.add_argument("--refine-transition-mode", choices=("fixed","bherer_sex_average","bherer_sex_specific"),
++                        default="bherer_sex_specific", help="Transition model for named refinement")
++    parser.add_argument("--refine-bherer-map", type=Path, help="Override shipped Bhérer map archive")
+     parser.add_argument("--no-images", action="store_true", help="Skip the embedded chart comparison")
+     parser.add_argument("--strict", action="store_true", help="Exit 1 on warnings as well as errors")
+     parser.add_argument("--name-column", type=colnum, help="Sibling name column (e.g. G or I)")
+@@ -1805,6 +1835,22 @@ def main(argv=None):
+     parser.add_argument("--snp-min-cluster", type=int, default=3,
+                         help="Minimum conflicting SNPs in a cluster for an error")
+     args = parser.parse_args(argv)
++    refine = not args.check_only and not args.unphased
++    if args.output and not refine:
++        parser.error("--output requires phased refinement (not --check-only/--unphased)")
++    output = args.output
++    if refine and output is None:
++        output = args.input.with_name(args.input.stem + "_refined.xlsx")
++        counter = 2
++        while output.exists():
++            output = args.input.with_name(args.input.stem + "_refined_{}.xlsx".format(counter))
++            counter += 1
++    if output is not None:
++        if any(output.resolve() == p.resolve() for p in
++               (args.input,args.log,args.raw_snps,args.snp_map,args.write_snp_map,args.refine_bherer_map) if p):
++            parser.error("--output must be separate from inputs and reports")
++        if output.exists() or output.suffix.lower() != ".xlsx":
++            parser.error("--output must be a new .xlsx file")
+     if min(args.rp_group_bp, args.segment_join_bp, args.rp_pad_bp) < 0:
+         parser.error("numeric RP tolerances cannot be negative")
+     if args.write_snp_map and any(args.write_snp_map.resolve() == p.resolve()
+@@ -1828,7 +1874,17 @@ def main(argv=None):
+             snp_cluster_bp=args.snp_cluster_bp, snp_min_cluster=args.snp_min_cluster,
+             rp_group_bp=args.rp_group_bp, segment_join_bp=args.segment_join_bp,
+             rp_pad_bp=args.rp_pad_bp, phase_assigned=not args.unphased,
+-            check_tables=not args.no_table_check)
++            check_tables=not args.no_table_check, refine=refine,
++            refinement_transition_mode=args.refine_transition_mode,
++            refinement_bherer_map=args.refine_bherer_map)
++        if refine:
++            try:
++                from .workbook_refinement import write_refined_copy
++            except ImportError:
++                from workbook_refinement import write_refined_copy
++            write_refined_copy(args.input, output, result.refinement_edits)
++            result.notes.extend(["", "REFINEMENT OUTPUT: {}".format(output),
++                "{} provisional blank-cell fills; existing assignments and RP columns unchanged.".format(len(result.refinement_edits))])
+         if args.write_snp_map:
+             write_snp_map(args.write_snp_map, result.snp_maps)
+         lines = list(result.lines())
+diff --git a/tools/workbook_refinement.py b/tools/workbook_refinement.py
+new file mode 100644
+index 0000000..5ef8691
+--- /dev/null
++++ b/tools/workbook_refinement.py
+@@ -0,0 +1,376 @@
++"""Conservative named-grandparent refinement on existing phase columns.
++
++The checker remains read-only. This module plans provisional fills and review
++findings, then writes only approved blank-cell edits to a separate XLSX.
++No RP columns or populated assignments are changed automatically.
++"""
++from dataclasses import dataclass
++from itertools import combinations, product
++from pathlib import Path
++from copy import deepcopy
++import os
++import sys
++import shutil
++import zipfile
++import xml.etree.ElementTree as ET
++
++import numpy as np
++
++ROOT = Path(__file__).resolve().parents[1]
++if str(ROOT) not in sys.path:
++    sys.path.insert(0, str(ROOT))
++
++from vp_workbook import q, child, sheets, serialize, write_archive
++from vp_rp_priors import TransitionPrior, relative_switch_cost
++
++
++@dataclass(frozen=True)
++class Fill:
++    sheet: str
++    address: str
++    label: str
++    color: str
++    fill_id: int
++    margin: float
++
++
++def font_confidence(cell, theme):
++    """Explicit black (including theme black) is strong; other colors soft.
++
++    A missing/automatic font is not independently verified evidence.
++    """
++    from openpyxl.styles.colors import COLOR_INDEX
++    color = cell.font.color
++    if color is None or color.type == 'auto':
++        return 'unverified'
++    if color.type == 'rgb':
++        rgb = color.rgb
++    elif color.type == 'theme' and 0 <= color.theme < len(theme):
++        rgb = theme[color.theme]
++    elif color.type == 'indexed' and 0 <= color.indexed < len(COLOR_INDEX):
++        rgb = COLOR_INDEX[color.indexed]
++    else:
++        rgb = None
++    return 'high' if isinstance(rgb, str) and rgb[-6:].upper() == '000000' and not color.tint else 'provisional'
++
++
++def decoded_margins(emissions, edges):
++    """Exact forward/backward scores for all states and boundary alternatives."""
++    forward = [emissions[0]]
++    for edge, emission in zip(edges, emissions[1:]):
++        forward.append((forward[-1][:, None] + edge).min(axis=0) + emission)
++    backward = [None] * len(forward)
++    backward[-1] = np.zeros_like(forward[-1])
++    for i in range(len(edges)-1, -1, -1):
++        backward[i] = (edges[i] + emissions[i+1] + backward[i+1]).min(axis=1)
++    score = float(forward[-1].min())
++    return score, np.stack(forward)+np.stack(backward)-score, forward, backward
++
++
++def plan_sheet(view, layout, end, palette, cores, tables, markers, states, result,
++               prior, *, allow_fills=True):
++    """Score named states without complementing a parental bit vector.
++
++    Two sensitivity runs ignore weak absence evidence and the map/RP-label
++    preference. Auto-fills need a unique, well-separated color in both runs,
++    independent local positive table or raw evidence, and a stable mapped core.
++    Populated cells are always review only.
++    """
++    # Avoid a circular import when the checker is run as a standalone script.
++    try:
++        from .visual_phasing_checker import (SIDES, clean, gp_name, IGNORE, parse_rp,
++            merge_bp_intervals, snp_genotype_cost, state_pattern, fit_snp_path)
++    except ImportError:
++        from visual_phasing_checker import (SIDES, clean, gp_name, IGNORE, parse_rp,
++            merge_bp_intervals, snp_genotype_cost, state_pattern, fit_snp_path)
++    n = len(layout.names)
++    ws = view.ws
++    if n > 5:
++        result.add('INFO','REFINE_SIZE_LIMIT',ws.title,'','Named exact refinement supports 2–5 siblings; ordinary checks still ran.')
++        return []
++    # Splitting ignored and unmapped boundaries avoids extrapolating through
++    # uncertain regions or overriding the user's Ignore convention.
++    coremap = {c.column:c for c in cores}
++    if not coremap:
++        result.add('INFO','REFINE_NO_MAP',ws.title,'','No mapped cores; no automatic fills.')
++        return []
++    if tables.problems:
++        result.add('INFO','REFINE_TABLE_REVIEW',ws.title,'','Malformed sibling tables; automatic fills disabled.')
++    if not allow_fills:
++        result.add('INFO','REFINE_INPUT_REVIEW',ws.title,'','Layout, palette or numeric coordinate mapping requires review; automatic fills disabled.')
++    side_colors = [tuple(sorted(palette.sides[side])) for side in SIDES]
++    bits = np.array(list(product((0,1), repeat=2*n)), dtype=np.int8)
++    choices = [side_colors[i%2] for i in range(2*n)]
++    color_states = [tuple(choices[i][k] for i,k in enumerate(b)) for b in bits]
++    signatures = [state_pattern(s) for s in color_states]
++    pairs = list(combinations(range(n),2))
++    pred = {(layout.names[a],layout.names[b]):
++            (bits[:,2*a] == bits[:,2*b]).astype(int)+(bits[:,2*a+1] == bits[:,2*b+1])
++            for a,b in pairs}
++    flips = bits[:,None,:]!=bits[None,:,:]
++    maternal = flips[:,:,::2].sum(axis=2)
++    paternal = flips[:,:,1::2].sum(axis=2)
++    changed_sibling = flips[:,:,::2] | flips[:,:,1::2]
++    base_edge = maternal + paternal
++    by_kind={}
++    for seg in tables.segments:
++        by_kind.setdefault((seg.pair,seg.kind),[]).append((seg.start,seg.end))
++    by_kind={k:merge_bp_intervals(v) for k,v in by_kind.items()}
++    def fraction(pair,kind,core):
++        return sum(max(0,min(core.end,b)-max(core.start,a)+1) for a,b in by_kind.get((pair,kind),[]))/(core.end-core.start+1)
++    # Existing palette donors establish the exact original fill ID; only
++    # explicit solid recognized fills are candidates.
++    donors={}
++    for _,side,row in layout.tracks:
++        for col in range(layout.first_col,end+1):
++            c=view.cell(row,col); color=view.color(row,col)
++            if color in palette.sides[side] and c._style is not None and gp_name(c.value)==palette.labels[color]:
++                donors.setdefault(color,c._style.fillId)
++    # A color can also be learned on another worksheet. The caller passes
++    # only local donors here, so absence of a style blocks the write.
++    mapped=sorted(coremap)
++    runs=[]
++    for col in mapped:
++        prev=runs[-1][-1] if runs else None
++        if prev is None or col!=prev+1 or IGNORE.fullmatch(clean(ws.cell(layout.rp_row,prev).value)) or IGNORE.fullmatch(clean(ws.cell(layout.rp_row+1,prev).value)):
++            runs.append([])
++        runs[-1].append(col)
++
++    maps=prior.load()
++    fills=[]
++    for run in runs:
++        full=[]; conservative=[]; independent=[]; local_data=[]; evidence=[]; raw_local=[]; used_map=0
++        for col in run:
++            core=coremap[col]; size=(core.end-core.start+1)/750000.0
++            workbook=np.zeros(len(bits)); weak=np.zeros(len(bits))
++            observed=[]
++            for i,(name,side,row) in enumerate(layout.tracks):
++                cell=view.cell(row,col)
++                color=states.get((name,side,col))
++                # Do not credit an unrecognized text or contradictory colors
++                # as an independently confirmed assignment.
++                if color is not None and gp_name(cell.value) not in ('',palette.labels[color]):
++                    color=None
++                confidence=font_confidence(cell,view.theme)
++                if color is not None:
++                    wrong=bits[:,i]!=choices[i].index(color)
++                    weight=8.0 if confidence=='high' and gp_name(cell.value) else 2.0
++                    workbook+=weight*wrong
++                    weak+=(weight if weight==8.0 else 0.5)*wrong
++                observed.append((color,confidence,cell))
++            strong=np.zeros(len(bits)); absence=np.zeros(len(bits))
++            supported=set()
++            for pair,values in pred.items():
++                fir=fraction(pair,'FIR',core); match=fraction(pair,'MATCH',core)
++                if fir>=.85:
++                    strong+=4.0*size*(values!=2); supported.update(pair)
++                elif match>=.85:
++                    # Absence of called FIR is not proof of exactly HIR.
++                    strong+=0.5*size*(values==0); supported.update(pair)
++                    if (pair,'FIR') in tables.present and fir<=.15:
++                        strong+=0.5*size*(values==2)
++                elif (pair,'MATCH') in tables.present and max(fir,match)<=.15:
++                    absence+=0.05*size*(values!=0)
++            local_markers=[m for m in markers if core.start<=m.position<=core.end]
++            raw_local.append(local_markers)
++            calls=[m.calls for m in local_markers]
++            if calls:
++                # Reuse the checker's actual multi-sibling genotype cost.
++                from collections import Counter
++                counts=Counter(calls)
++                gc={s:sum(snp_genotype_cost(s,c)*k for c,k in counts.items()) for s in set(signatures)}
++                raw=np.array([gc[s] for s in signatures],dtype=float)*.4
++                strong+=raw
++                supported.update(layout.names)
++            full.append(workbook+strong+absence)
++            conservative.append(weak+strong)
++            independent.append(strong)
++            evidence.append(observed)
++            local_data.append(supported)
++        edges=[]; alt_edges=[]
++        for left,right in zip(run,run[1:]):
++            expected,problem=parse_rp(ws.cell(layout.rp_row,left).value,layout.names)
++            edge=base_edge.astype(float)
++            a,b=coremap[left].end,coremap[right].start
++            if prior.mode!='fixed' and a<b:
++                distances=[]
++                for series in prior.series:
++                    bp,cm=maps[series][coremap[left].chromosome]
++                    if a<bp[0] or b>bp[-1]:
++                        break
++                    distances.append(float(np.interp(b,bp,cm)-np.interp(a,bp,cm)))
++                if len(distances)==2:
++                    weights=[relative_switch_cost(d,prior)[0] for d in distances]
++                    edge=weights[0]*maternal+weights[1]*paternal
++                    used_map+=1
++            if expected and not problem:
++                expected_bits=np.array([name in expected for name in layout.names])
++                edge=edge+.25*np.count_nonzero(changed_sibling!=expected_bits,axis=2)
++            edges.append(edge)
++            alt_edges.append(base_edge)
++        score,margins,fwd,bwd=decoded_margins(full,edges)
++        score2,alts,_,_=decoded_margins(conservative,alt_edges)
++        result.notes.append('  {} {}–{}: {} named states; map-weighted boundaries={}; objective {:.3f}; sensitivity {:.3f}.'.format(
++            ws.title,ws.cell(layout.rp_row,run[0]).column_letter,ws.cell(layout.rp_row,run[-1]).column_letter,len(bits),used_map,score,score2))
++        # A positive score gap must survive the alternate weighting model.
++        # Also require independent data for that sibling and no contradiction
++        # with the local independent evidence's own optimum.
++        for j,col in enumerate(run):
++            # Do not fill into a core with incompatible independent evidence
++            # or a high-confidence assignment excluded by all best full paths.
++            conflict_core = independent[j].min()>1e-8
++            for i,(color,confidence,cell) in enumerate(evidence[j]):
++                if color is not None and confidence=='high' and clean(cell.value):
++                    if margins[j][bits[:,i]==choices[i].index(color)].min()>1e-8:
++                        conflict_core=True
++            for i,(name,side,row) in enumerate(layout.tracks):
++                color,confidence,cell=evidence[j][i]
++                opts=[]
++                for arr in (margins[j],alts[j]):
++                    opts.append([float(arr[bits[:,i]==k].min()) for k in (0,1)])
++                best=[int(np.argmin(o)) for o in opts]
++                gap=min(abs(o[0]-o[1]) for o in opts)
++                if best[0]!=best[1] or gap<0.25:
++                    if color is None and not clean(cell.value):
++                        result.add('INFO','REFINE_AMBIGUOUS',ws.title,cell.coordinate,'{} {}: both grandparent choices remain plausible under the sensitivity policy; left blank.'.format(name,side))
++                    continue
++                proposed=choices[i][best[0]]
++                label=palette.originals[palette.labels[proposed]]
++                if color is not None and color!=proposed and clean(cell.value):
++                    code='REFINE_HIGH_REVIEW' if confidence=='high' else 'REFINE_ASSIGNMENT_REVIEW'
++                    result.add('WARNING',code,ws.title,cell.coordinate,
++                        '{} {}: current {!r}; competing model favors {!r} (minimum score margin {:.3f}). Existing cell retained.'.format(name,side,clean(cell.value),label,gap))
++                    continue
++                if clean(cell.value) or cell.coordinate!=ws.cell(row,col).coordinate or cell.comment or cell.data_type=='f':
++                    continue
++                if view.color(row,col) not in (None,proposed,("FF00FF" if side=="maternal" else "98FF00")):
++                    continue
++                # Vertical or horizontal merged cells are never auto-edited.
++                if any(cell.coordinate in merged for merged in view.ranges):
++                    continue
++                # No table/marker corroboration, no fill; do not infer from
++                # only a penalty for an absent segment or an existing RP label.
++                if (not allow_fills or conflict_core or tables.problems or name not in local_data[j] or proposed not in donors
++                    or independent[j][bits[:,i]==best[0]].min()>1e-8):
++                    continue
++                fills.append(Fill(ws.title,cell.coordinate,label,proposed,donors[proposed],gap))
++                result.add('INFO','REFINE_FILL',ws.title,cell.coordinate,
++                    '{} {}: provisional {!r} in output copy (minimum score margin {:.3f}).'.format(name,side,label,gap))
++        # If a fully assigned core has a cluster of incompatible raw calls,
++        # compare every one-track switch and returning two-switch excursion
++        # against the BEST constant genotype fit, not just the current phase.
++        # This is targeted discovery, not an unrestricted all-marker decoder.
++        for j,col in enumerate(run):
++            rows=raw_local[j]
++            state=tuple(x[0] for x in evidence[j])
++            if len(rows)<10 or None in state:
++                continue
++            pattern=state_pattern(state)
++            current=sum(snp_genotype_cost(pattern,m.calls) for m in rows)
++            if current<3:
++                continue
++            from collections import Counter
++            counts=Counter(m.calls for m in rows)
++            constant=min(sum(snp_genotype_cost(p,c)*k for c,k in counts.items()) for p in set(signatures))
++            if constant<3:
++                continue
++            candidates=[]
++            for i,(name,side,row) in enumerate(layout.tracks):
++                other=list(state); other[i]=choices[i][1-choices[i].index(state[i])]
++                other=tuple(other)
++                for path in ([state,other],[state,other,state]):
++                    k=len(path)-1
++                    fit=fit_snp_path(path,rows)
++                    cut=[0]+fit.cuts+[len(rows)]
++                    if constant-fit.cost<3*k or any(b-a<3 for a,b in zip(cut,cut[1:])):
++                        continue
++                    candidates.append((fit.cost+2.5*k, name,side,fit,k))
++            if candidates:
++                minimum=min(v[0] for v in candidates)
++                for _,name,side,fit,k in [v for v in candidates if abs(v[0]-minimum)<1e-8]:
++                    ranges=[]
++                    for lo,hi in fit.cut_ranges:
++                        ranges.append((rows[lo-1].position if lo else coremap[col].start,
++                                       rows[hi].position if hi<len(rows) else coremap[col].end))
++                    result.add('WARNING','REFINE_RAW_RP_CANDIDATE',ws.title,ws.cell(layout.rp_row,col).coordinate,
++                        '{} {}: {} candidate switch(es) inside core, raw brackets {}; best constant {} vs {} incompatible calls. Review map and cousin evidence; no RP inserted.'.format(name,side,k,ranges,constant,fit.cost))
++        for j,(left,right) in enumerate(zip(run,run[1:])):
++            possible=np.argwhere(np.isclose(fwd[j][:,None]+edges[j]+full[j+1]+bwd[j+1],score,atol=1e-8,rtol=0))
++            patterns={tuple(layout.names[i] for i,x in enumerate(changed_sibling[a,b]) if x) for a,b in possible}
++            mark=ws.cell(layout.rp_row,left)
++            expected,problem=parse_rp(mark.value,layout.names)
++            if len(patterns)>1:
++                result.add('INFO','REFINE_RP_ALTERNATIVES',ws.title,mark.coordinate,
++                    'Equally scoring switch sets: {}. No RP changed.'.format(sorted(patterns)))
++            elif patterns:
++                observed=set(next(iter(patterns)))
++                if not problem and observed!=expected:
++                    result.add('WARNING','REFINE_RP_REVIEW',ws.title,mark.coordinate,
++                        'Workbook RP={!r}; model switch set {}. Review existing boundary; no RP changed.'.format(clean(mark.value),sorted(observed)))
++    return fills
++
++
++def write_refined_copy(source, output, fills):
++    """Write only planned blank cells and their provisional styles.
++
++    Original ZIP members other than changed worksheets/styles remain identical.
++    No openpyxl re-save, which could discard embedded graphics or controls.
++    """
++    source,output=Path(source),Path(output)
++    if source.resolve()==output.resolve():
++        raise ValueError('The refinement output must be a new workbook')
++    if output.suffix.lower()!='.xlsx':
++        raise ValueError('The refinement output must have .xlsx extension')
++    # Exclusive creation prevents overwriting any previous review.
++    with output.open('xb'):
++        pass
++    try:
++        if not fills:
++            shutil.copyfile(source,output)
++            return
++        with zipfile.ZipFile(source) as z:
++            parts={name:z.read(name) for name in z.namelist()}
++        mapping=sheets(parts)
++        styles=ET.fromstring(parts['xl/styles.xml'])
++        fonts=child(styles,'fonts'); xfs=child(styles,'cellXfs')
++        cache={}
++        for sheet in sorted({f.sheet for f in fills}):
++            path=mapping[sheet]; root=ET.fromstring(parts[path]); data=child(root,'sheetData')
++            for f in [f for f in fills if f.sheet==sheet]:
++                from openpyxl.utils.cell import coordinate_from_string, column_index_from_string
++                letter,number=coordinate_from_string(f.address)
++                col=column_index_from_string(letter)
++                row=next((r for r in data if r.get('r')==str(number)),None)
++                if row is None:
++                    raise ValueError('Planned fill lacks an existing phase row: '+f.address)
++                cell=next((c for c in row if c.get('r')==f.address),None)
++                if cell is None:
++                    cell=ET.Element(q('c'),r=f.address)
++                    index=next((i for i,c in enumerate(row) if c.tag==q('c') and column_index_from_string(coordinate_from_string(c.get('r'))[0])>col),len(row))
++                    row.insert(index,cell)
++                if any(c.tag != q('v') or (c.text or '').strip() for c in cell):
++                    raise ValueError('Planned fill would overwrite an existing XML cell: '+f.address)
++                for c in list(cell):
++                    cell.remove(c)
++                old=int(cell.get('s','0')); key=(old,f.fill_id)
++                if key not in cache:
++                    xf=deepcopy(xfs[old]); font=deepcopy(fonts[int(xf.get('fontId','0'))])
++                    color=font.find(q('color'))
++                    if color is None:
++                        color=ET.SubElement(font,q('color'))
++                    color.attrib.clear(); color.set('rgb','FFFFFFFF')
++                    fontid=next((i for i,x in enumerate(fonts) if ET.tostring(x)==ET.tostring(font)),None)
++                    if fontid is None:
++                        fontid=len(fonts); fonts.append(font)
++                    xf.set('fontId',str(fontid)); xf.set('fillId',str(f.fill_id))
++                    xf.set('applyFont','1'); xf.set('applyFill','1')
++                    cache[key]=len(xfs); xfs.append(xf)
++                cell.set('s',str(cache[key])); cell.set('t','inlineStr')
++                ET.SubElement(ET.SubElement(cell,q('is')),q('t')).text=f.label
++            parts[path]=serialize(root,parts[path])
++        fonts.set('count',str(len(fonts))); xfs.set('count',str(len(xfs)))
++        parts['xl/styles.xml']=serialize(styles,parts['xl/styles.xml'])
++        write_archive(output,parts)
++    except BaseException:
++        output.unlink(missing_ok=True)
++        raise
+diff --git a/tests/test_workbook_refinement.py b/tests/test_workbook_refinement.py
+new file mode 100644
+index 0000000..f521992
+--- /dev/null
++++ b/tests/test_workbook_refinement.py
+@@ -0,0 +1,118 @@
++"""Named-state refinement and preservation of the source workbook."""
++import hashlib
++from pathlib import Path
++import tempfile
++import subprocess
++import sys
++import unittest
++import zipfile
++
++from openpyxl import Workbook, load_workbook
++from openpyxl.styles import Font, PatternFill
++
++from tools.visual_phasing_checker import SNPCore, check_workbook, check_open_workbook
++from tools.workbook_refinement import write_refined_copy, font_confidence
++
++
++COLORS={'Billson':'7030A0','Whalen':'92D050','Koran':'0070C0','Schumacher':'ED7D31'}
++ROWS=(11,12,14,15,17,18)
++MAPPING={19:[SNPCore(19,8,1000000,1999999),SNPCore(19,9,2000000,6000000)]}
++
++
++def make_book(ambiguous=False):
++    wb=Workbook()
++    ws=wb.active; ws.title='Chr19'
++    for i,name in enumerate(('Diane','Tom','Ray')):
++        ws.cell(11+3*i,7,name)
++    for i,pair in enumerate(('Diane-Tom','Diane-Ray','Tom-Ray')):
++        ws.cell(3+2*i,7,pair)
++    for col,values in [(8,('Billson','Koran','Whalen','Schumacher','Whalen','Koran')),
++                       (9,(None,)*6 if ambiguous else ('Billson','Koran','Whalen','Schumacher',None,'Koran'))]:
++        for i,(row,value) in enumerate(zip(ROWS,values)):
++            c=ws.cell(row,col,value)
++            c.fill=PatternFill('solid',fgColor=COLORS[value] if value else ('FF00FF' if i%2==0 else '98FF00'))
++            c.font=Font(color='FF000000' if value else 'FFFFFFFF')
++    ws['H9']='Ignore' if ambiguous else 'Ray'
++    ws['B1']='Diane-Ray FIR Table'
++    for col,value in enumerate(('Chromosome','Start','Finish','SNPs','cM'),2):
++        ws.cell(2,col,value)
++    for col,value in enumerate((19,2000000,6000000,100,5.0),2):
++        ws.cell(3,col,value)
++    wb.create_sheet('Other')['A1']='preserve me'
++    return wb
++
++
++class RefinementTests(unittest.TestCase):
++    def test_partial_palette_and_unique_fill_preserve_xlsx(self):
++        with tempfile.TemporaryDirectory() as directory:
++            src=Path(directory)/'phase.xlsx'; dst=Path(directory)/'phase_refined.xlsx'
++            wb=make_book(); wb.save(src); wb.close()
++            original=hashlib.sha256(src.read_bytes()).digest()
++            result=check_workbook(src,check_images=False,snp_map=MAPPING,refine=True,
++                                  refinement_transition_mode='fixed')
++            self.assertEqual([(f.address,f.label) for f in result.refinement_edits],[('I17','Billson')])
++            write_refined_copy(src,dst,result.refinement_edits)
++            self.assertEqual(hashlib.sha256(src.read_bytes()).digest(),original)
++            out=load_workbook(dst)
++            self.assertEqual(out['Chr19']['I17'].value,'Billson')
++            self.assertEqual(out['Chr19']['I17'].font.color.rgb,'FFFFFFFF')
++            self.assertEqual(out['Chr19']['I17'].fill.fgColor.rgb[-6:],COLORS['Billson'])
++            self.assertEqual(out['Chr19']['I11'].font.color.rgb,'FF000000')
++            self.assertEqual(out['Chr19']['H9'].value,'Ray')
++            out.close()
++            with zipfile.ZipFile(src) as a,zipfile.ZipFile(dst) as b:
++                self.assertIsNone(b.testzip())
++                self.assertEqual(set(a.namelist()),set(b.namelist()))
++                self.assertEqual({n for n in a.namelist() if a.read(n)!=b.read(n)},
++                                 {'xl/worksheets/sheet1.xml','xl/styles.xml'})
++            with self.assertRaises(FileExistsError):
++                write_refined_copy(src,dst,[])
++
++    def test_blank_core_remains_ambiguous(self):
++        wb=make_book(ambiguous=True)
++        result=check_open_workbook(wb,snp_map=MAPPING,refine=True,
++                                   refinement_transition_mode='fixed')
++        self.assertFalse(result.refinement_edits)
++        self.assertTrue(any(i.code=='REFINE_AMBIGUOUS' for i in result.issues))
++        wb.close()
++
++    def test_no_fill_copy_is_byte_identical(self):
++        with tempfile.TemporaryDirectory() as directory:
++            src=Path(directory)/'phase.xlsx'; dst=Path(directory)/'new.xlsx'
++            wb=make_book(); wb.save(src); wb.close()
++            write_refined_copy(src,dst,[])
++            self.assertEqual(src.read_bytes(),dst.read_bytes())
++            with self.assertRaises(ValueError):
++                write_refined_copy(src,src,[])
++
++    def test_cli_default_copy_and_check_only(self):
++        with tempfile.TemporaryDirectory() as directory:
++            path=Path(directory)
++            src=path/'phase.xlsx'
++            wb=make_book(); wb.save(src); wb.close()
++            mapping=path/'cores.csv'
++            mapping.write_text('chromosome,column,start_bp,end_bp\n19,H,1000000,1999999\n19,I,2000000,6000000\n')
++            cli=Path(__file__).resolve().parents[1]/'tools'/'visual_phasing_checker.py'
++            args=[sys.executable,str(cli),'--input',str(src),'--no-images','--snp-map',str(mapping),
++                  '--log',str(path/'check.log'),'--refine-transition-mode','fixed']
++            first=subprocess.run(args,capture_output=True,text=True)
++            self.assertIn(first.returncode,(0,1),first.stdout+first.stderr)
++            self.assertTrue((path/'phase_refined.xlsx').is_file())
++            old=(path/'phase_refined.xlsx').read_bytes()
++            second=subprocess.run(args,capture_output=True,text=True)
++            self.assertIn(second.returncode,(0,1),second.stdout+second.stderr)
++            self.assertTrue((path/'phase_refined_2.xlsx').is_file())
++            self.assertEqual((path/'phase_refined.xlsx').read_bytes(),old)
++            third=subprocess.run(args+['--check-only'],capture_output=True,text=True)
++            self.assertIn(third.returncode,(0,1),third.stdout+third.stderr)
++            self.assertFalse((path/'phase_refined_3.xlsx').exists())
++
++    def test_black_explicitly_high_confidence(self):
++        wb=make_book()
++        self.assertEqual(font_confidence(wb.active['H11'],[]),'high')
++        self.assertEqual(font_confidence(wb.active['I17'],[]),'provisional')
++        wb.close()
++
++
++if __name__=='__main__':
++    unittest.main()

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only Visual Phaser XLSX consistency checker (Python 3.8+).
+"""Visual Phaser XLSX checker and conservative refinement of a new copy.
 
 Usage:
     python visual_phasing_checker.py --input "siblings 6(1).xlsx"
@@ -18,8 +18,8 @@ layout options if a hand-edited workbook cannot be auto-detected.
 
 Optional raw SNP triplet mode uses raw genotypes and physical cores inferred
 from numeric pairwise tables, with an optional coordinate-map CSV override. It compares all three genotypes simultaneously.
-The checker
-does not repair, save, or otherwise modify the workbook. Chromosome X is
+The checker never modifies the input workbook. By default the CLI writes a
+new refined copy; --check-only retains the report-only workflow. Chromosome X is
 not tested using autosomal rules. See --help for options and exit codes.
 """
 from __future__ import annotations
@@ -121,6 +121,7 @@ class CheckResult:
     stats: List[SheetStats] = field(default_factory=list)
     notes: List[str] = field(default_factory=list)
     snp_maps: Dict[int, List[SNPCore]] = field(default_factory=dict)
+    refinement_edits: list = field(default_factory=list)
 
     def add(self, level, code, sheet, location, message):
         self.issues.append(Issue(level, code, sheet, location, message))
@@ -360,10 +361,12 @@ def infer_palette(views, result):
                 color = view.color(row, col)
                 if not color:
                     continue
-                counts[side][color] += 1
                 raw = clean(view.cell(row, col).value)
                 label = gp_name(raw)
                 if label:
+                    # Unlabelled engine placeholder colors must not outvote
+                    # the actual grandparent palette in a partial workbook.
+                    counts[side][color] += 1
                     texts.setdefault(color, Counter())[label] += 1
                     originals.setdefault(label, raw.split("(", 1)[0].strip())
     sides = {s: {color for color, _ in counts[s].most_common(2)} for s in SIDES}
@@ -1577,7 +1580,9 @@ def check_open_workbook(wb, *, source_name="<open workbook>", name_col=None,
                         raw_snps=None, raw_genotypes=None, snp_map=None,
                         snp_cluster_bp=100000, snp_min_cluster=3,
                         rp_group_bp=400000, segment_join_bp=100000, rp_pad_bp=100000,
-                        phase_assigned=True, check_tables=True):
+                        phase_assigned=True, check_tables=True, refine=False,
+                        refinement_transition_mode="bherer_sex_specific",
+                        refinement_bherer_map=None):
     """Core API for Visual Phaser and the CLI. Returns CheckResult.
 
     The caller owns wb and all genotype inputs. No save, close, printing, or
@@ -1666,6 +1671,15 @@ def check_open_workbook(wb, *, source_name="<open workbook>", name_col=None,
         result.add("ERROR", "NO_AUTOSOMES", "", "", "No readable autosomal phase sheets.")
         return result
     palette = infer_palette(usable, result) if phase_assigned else None
+    if refine and palette is not None:
+        try:
+            from .workbook_refinement import plan_sheet, TransitionPrior
+        except ImportError:
+            from workbook_refinement import plan_sheet, TransitionPrior
+        prior = TransitionPrior(refinement_transition_mode, str(refinement_bherer_map or ''))
+        prior.load()
+        result.notes.append("Refinement: named-state soft evidence, " + prior.mode +
+                            "; provisional fills only, all populated assignments and RPs preserved.")
     available = {chromosome_number(view.ws.title) for view, _, _ in usable}
     if set(manual) - available:
         raise ValueError("SNP map refers to unavailable phase sheets: {}".format(sorted(set(manual)-available)))
@@ -1698,6 +1712,7 @@ def check_open_workbook(wb, *, source_name="<open workbook>", name_col=None,
         if chrom in manual:
             cores = manual[chrom]
             source = "explicit map override"
+            map_review = False
             if any(not layout.first_col <= c.column <= end for c in cores):
                 raise ValueError("SNP map {} contains a column outside the phase blocks".format(ws.title))
         else:
@@ -1705,6 +1720,7 @@ def check_open_workbook(wb, *, source_name="<open workbook>", name_col=None,
                                          join_bp=segment_join_bp, pad_bp=rp_pad_bp)
             cores = derived.cores
             source = "numeric tables (provisional)"
+            map_review = any(note.startswith("Large relative-width residual") for note in derived.notes)
             result.notes.extend("  {} {}".format(ws.title, note) for note in derived.notes)
             if derived.problem or not cores:
                 result.add("WARNING" if raw_counts.get(chrom) else "INFO",
@@ -1726,6 +1742,7 @@ def check_open_workbook(wb, *, source_name="<open workbook>", name_col=None,
                 check_pair_images(view, layout, end, states, result, stats, digit_width)
             if check_tables and cores:
                 check_numeric_cores(view, layout, states, cores, tables, result, stats)
+        markers = []
         if has_raw and raw_counts[chrom]:
             order = [list(map(sibling_key, reference.names)).index(sibling_key(n)) for n in layout.names]
             markers = [SNPMarker(m.rsid, m.position, tuple(m.calls[i] for i in order))
@@ -1741,6 +1758,14 @@ def check_open_workbook(wb, *, source_name="<open workbook>", name_col=None,
                            "Raw calls available but no usable phase assignments or coordinate map.")
         elif has_raw and chrom in manual:
             result.add("INFO", "RAW_NO_COVERAGE", ws.title, "", "No raw SNP records for this chromosome.")
+        if refine and states is not None:
+            result.refinement_edits.extend(plan_sheet(
+                view, layout, end, palette, cores, tables if check_tables else PairTables(), markers, states, result,
+                prior, allow_fills=not map_review and not any(
+                    issue.code in {"LAYOUT_FALLBACK", "SIBLING_SET_MISMATCH",
+                                   "SIBLING_LABEL_MISMATCH", "VERTICAL_PHASE_MERGE",
+                                   "PALETTE_LOW_CONFIDENCE"}
+                    and issue.sheet in ("",ws.title) for issue in result.issues)))
     if has_raw:
         result.notes.append("Raw input coverage: {} of {} autosomes contain raw records.".format(
             sum(bool(raw_counts[c]) for c in available), len(available)))
@@ -1782,6 +1807,11 @@ def main(argv=None):
                                             "--strict); 2=input/processing failure.")
     parser.add_argument("--input", required=True, type=Path, help="Visual Phaser XLSX workbook")
     parser.add_argument("--log", default=Path("check_result.log"), type=Path, help="UTF-8 output log")
+    parser.add_argument("--output", type=Path, help="New refined workbook (default: INPUT_refined.xlsx)")
+    parser.add_argument("--check-only", action="store_true", help="Report only; do not create a workbook")
+    parser.add_argument("--refine-transition-mode", choices=("fixed","bherer_sex_average","bherer_sex_specific"),
+                        default="bherer_sex_specific", help="Transition model for named refinement")
+    parser.add_argument("--refine-bherer-map", type=Path, help="Override shipped Bhérer map archive")
     parser.add_argument("--no-images", action="store_true", help="Skip the embedded chart comparison")
     parser.add_argument("--strict", action="store_true", help="Exit 1 on warnings as well as errors")
     parser.add_argument("--name-column", type=colnum, help="Sibling name column (e.g. G or I)")
@@ -1805,6 +1835,22 @@ def main(argv=None):
     parser.add_argument("--snp-min-cluster", type=int, default=3,
                         help="Minimum conflicting SNPs in a cluster for an error")
     args = parser.parse_args(argv)
+    refine = not args.check_only and not args.unphased
+    if args.output and not refine:
+        parser.error("--output requires phased refinement (not --check-only/--unphased)")
+    output = args.output
+    if refine and output is None:
+        output = args.input.with_name(args.input.stem + "_refined.xlsx")
+        counter = 2
+        while output.exists():
+            output = args.input.with_name(args.input.stem + "_refined_{}.xlsx".format(counter))
+            counter += 1
+    if output is not None:
+        if any(output.resolve() == p.resolve() for p in
+               (args.input,args.log,args.raw_snps,args.snp_map,args.write_snp_map,args.refine_bherer_map) if p):
+            parser.error("--output must be separate from inputs and reports")
+        if output.exists() or output.suffix.lower() != ".xlsx":
+            parser.error("--output must be a new .xlsx file")
     if min(args.rp_group_bp, args.segment_join_bp, args.rp_pad_bp) < 0:
         parser.error("numeric RP tolerances cannot be negative")
     if args.write_snp_map and any(args.write_snp_map.resolve() == p.resolve()
@@ -1828,7 +1874,17 @@ def main(argv=None):
             snp_cluster_bp=args.snp_cluster_bp, snp_min_cluster=args.snp_min_cluster,
             rp_group_bp=args.rp_group_bp, segment_join_bp=args.segment_join_bp,
             rp_pad_bp=args.rp_pad_bp, phase_assigned=not args.unphased,
-            check_tables=not args.no_table_check)
+            check_tables=not args.no_table_check, refine=refine,
+            refinement_transition_mode=args.refine_transition_mode,
+            refinement_bherer_map=args.refine_bherer_map)
+        if refine:
+            try:
+                from .workbook_refinement import write_refined_copy
+            except ImportError:
+                from workbook_refinement import write_refined_copy
+            write_refined_copy(args.input, output, result.refinement_edits)
+            result.notes.extend(["", "REFINEMENT OUTPUT: {}".format(output),
+                "{} provisional blank-cell fills; existing assignments and RP columns unchanged.".format(len(result.refinement_edits))])
         if args.write_snp_map:
             write_snp_map(args.write_snp_map, result.snp_maps)
         lines = list(result.lines())

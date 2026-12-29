@@ -2,7 +2,7 @@
 
 **Technical description and user guide**  
 Companion module: `visual_phasing_checker.py`  
-Revision: optional raw SNP triplet analysis, 26 December 2026  
+Revision: provisional workbook refinement, 28 December 2026
 Related project: [Visual Phaser — mickjolley/visual-phaser](https://github.com/mickjolley/visual-phaser)
 
 ## 1. Purpose
@@ -11,7 +11,7 @@ Visual Phaser generates Excel workbooks from DNA comparisons between siblings, w
 
 Those edits can leave a workbook visually plausible but internally inconsistent. For example, an RP may name one sibling while the colors of another sibling change at that boundary. A copied cell may display the name of a grandparent but retain the color of a different grandparent. An assigned fully identical region may disagree with the original pairwise chromosome comparison.
 
-`visual_phasing_checker.py` is a standalone, **read-only consistency checker** intended to be run repeatedly as a visual phasing workbook is developed. It can validate the edited workbook without reopening the original raw DNA files, or optionally test its phase assignments against three siblings' raw genotypes.
+`visual_phasing_checker.py` is a standalone, **consistency checker and new-copy refinement tool** intended to be run repeatedly as a visual phasing workbook is developed. It can validate the edited workbook without reopening the original raw DNA files, or optionally test its phase assignments against three siblings' raw genotypes.
 
 Its objectives are to:
 
@@ -24,7 +24,89 @@ Its objectives are to:
 - Produce a human-readable diagnostic report on standard output and in a text log.
 - Make the same results available programmatically for later integration into Visual Phaser.
 
-**The checker does not repair or save the workbook.** A finding identifies a location to investigate; it does not select a replacement assignment, change an RP, or determine the underlying SNP genotype.
+**The source workbook is never modified.** The default command creates a separate refined copy, applying only conservative blank-cell fills. Existing assignments and RP labels/columns remain unchanged; other findings identify locations requiring review. The programmatic checking API and `--check-only` retain the read-only behavior.
+
+### 1.1 Intended iterative workflow
+
+1. Generate a fresh visual phasing workbook with VP_Config_GUI.py.
+2. Assign grandparents wherever independently identified IBD cousins permit. Use
+   explicit black font for higher-confidence assignments and white for provisional
+   assignments. Leave the remaining phase cells blank.
+3. Run the checker. The new `*_refined.xlsx` copy retains all existing populated
+   assignments and RPs, fills supported blanks in white font, and logs competing
+   assignments, candidate RP problems, and ambiguities.
+4. Inspect the log, especially `REFINE_HIGH_REVIEW` findings, and independently
+   confirm or correct disputed assignments/RPs in the **copy**. Re-run the checker
+   as additional evidence becomes available. Keep the original as a baseline.
+
+```cmd
+python tools/visual_phasing_checker.py --input "siblings.xlsx"
+python tools/visual_phasing_checker.py --input "siblings.xlsx" --output "review.xlsx" --raw-snps "drt.xlsx"
+python tools/visual_phasing_checker.py --input "siblings.xlsx" --check-only
+```
+
+An explicit output must be a fresh .xlsx; implicit output names receive a numeric
+suffix if already present. For new unphased VP output, `--unphased` remains
+report-only. Exit status describes the checks of the original input, not a claim
+that the copy is fully corrected. No matching table, SNP file, GUI configuration
+or input workbook is written. No full openpyxl resave is used: the output archive
+copies all unchanged ZIP members byte-for-byte. Only worksheet cell XML and
+styles required for fills are changed. No fill means a byte-identical workbook
+copy. New fills are logged and white-font provisional.
+
+### 1.2 Method and limitations of the first refinement implementation
+
+The separate `workbook_refinement.py` module performs exact named-grandparent
+state inference (4^N states for 2–5 siblings) over contiguous, mapped existing
+phase cores. It does not canonicalize by complementing the maternal or paternal
+bits, which would destroy actual grandparent identity. Unsupported or unmapped
+cores and Ignore boundaries break inference runs. Existing text/color assignments
+are soft observations, not fixed truth. Explicit black starts at 8 objective
+units for disagreement; ordinary assignments start at 2. Genotype, FIR, other
+segment, and unsupported absence penalties follow the established provisional
+scales. Positive MATCH evidence is at least HIR, not automatically exactly HIR.
+Detected RP text contributes a small soft preference (0.25 per differing sibling).
+Bhérer sex-specific crossover costs are the default; use
+`--refine-transition-mode fixed` or `bherer_sex_average` for comparisons.
+`--refine-bherer-map` selects a different Build 37 archive. The map distance is
+integrated between adjacent mapped cores, a localization window, not a measured
+RP position. Out-of-map brackets use the fixed penalty. Map sex is the labelled
+maternal or paternal side in this workbook, not the child's sex.
+
+All state alternatives are scored with a forward/backward minimum-cost pass.
+A sensitivity pass weakens provisional workbook evidence, drops unmatched
+segment absence, removes RP-label preferences and uses fixed crossover costs.
+A blank cell is proposed only if the same color is favored in both passes with
+a minimum 0.25 objective-unit margin, local positive segment or raw evidence
+exists, local independent evidence has no incompatibility for that color, and
+there is no high-confidence conflict in the core. Unknown, merged, nonempty,
+commented, or unrecognized colored cells are not overwritten (the two standard
+unlabelled VP placeholder fills are allowed). Palette colors are inferred from
+labelled cells; the default unlabelled placeholders cannot outvote them.
+The original cell style is retained except for its inferred fill and white font.
+No per-cousin evidence is independently counted in addition to the user's
+assignment unless separately supplied in a future structured constraint format.
+
+Findings include:
+- `REFINE_FILL`: applied provisional assignment in the copy.
+- `REFINE_AMBIGUOUS`: leave an unassigned cell unfilled.
+- `REFINE_ASSIGNMENT_REVIEW` / `REFINE_HIGH_REVIEW`: candidate correction;
+  retain populated cells, especially high-confidence ones, until reviewed.
+- `REFINE_RP_REVIEW` / `REFINE_RP_ALTERNATIVES`: competing existing-boundary
+  switch sets. No structural edit.
+- `REFINE_RAW_RP_CANDIDATE`: targeted raw-SNP search in a conflicting assigned
+  core. A one-switch or returning two-switch model must improve on the best
+  constant fit, not merely the user's assignment. The existing raw gap check
+  also tests misplaced or split RPs. Candidate brackets are logged, not inserted.
+
+These are experimental objective weights and score margins, **not** calibrated
+posterior probabilities or proof of a true crossover. The initial named-state
+decoder is limited to the existing mapped column grid; raw discoveries are
+review suggestions, not automatically reinserted into the global grid.
+Mapping from numeric tables can be uncertain. High-confidence assignments
+are never automatically corrected. Independent cousin data, exact full-genome
+coordinates, and a general expanded-grid decoder would be subsequent refinements.
+
 
 ---
 
@@ -32,7 +114,7 @@ Its objectives are to:
 
 ### Requirements
 
-- Python 3.8 or later. The source was checked for Python 3.8 syntax compatibility; execution tests for the initial release used Python 3.12.
+- The read-only checker remains Python 3.8-compatible. New-copy named refinement uses the Visual Phaser project modules and NumPy/pandas; test it with the current project Python 3.12 environment.
 - `openpyxl` to read the XLSX workbook, worksheet styles, merged ranges, column dimensions, and embedded drawing information.
 - `Pillow` for the optional image-based comparison (enabled by default).
 
@@ -44,7 +126,7 @@ python -m pip install openpyxl pillow
 
 For an older Python installation, use versions of the dependencies that support that Python release.
 
-The checker does not require Microsoft Excel, LibreOffice, pandas, a GEDCOM file, a genetic map, or an internet connection. It reads an existing workbook directly.
+The read-only checker does not require Microsoft Excel, LibreOffice, pandas, a GEDCOM file, a genetic map, or an internet connection. New-copy refinement additionally requires the existing Visual Phaser Python dependencies and bundled maps (or fixed mode). It reads an existing workbook directly.
 
 Copy the module into the Visual Phaser project directory, or another directory from which it can be executed.
 
@@ -963,7 +1045,7 @@ Structured CheckResult
        +----> CLI console and UTF-8 log
 ```
 
-Loading is deliberately performed in normal openpyxl mode, rather than streaming read-only mode, so that styles, merges, and drawings are available. The **application behavior is read-only**: no workbook save or style modifications are performed. Formula cells are read as cached values (`data_only=True`), not recalculated.
+Loading is deliberately performed in normal openpyxl mode, rather than streaming read-only mode, so that styles, merges, and drawings are available. The **checking API is read-only**: no workbook save or style modifications are performed. The separate refinement writer can create a new copy as described in section 1.1. Formula cells are read as cached values (`data_only=True`), not recalculated.
 
 ---
 
