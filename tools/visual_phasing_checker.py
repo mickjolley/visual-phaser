@@ -3,9 +3,10 @@
 
 Usage:
     python visual_phasing_checker.py --input "siblings 6(1).xlsx"
-    python visual_phasing_checker.py --input workbook.xlsx --log check_result.log
+    python visual_phasing_checker.py --input workbook.xlsx --report check_result.md
     python visual_phasing_checker.py --input workbook.xlsx --no-images
-    python visual_phasing_checker.py --input workbook.xlsx --raw-snps drt.xlsx --snp-map cores.csv
+    python visual_phasing_checker.py --input workbook.xlsx --cousin-constraints cousins.json
+    python visual_phasing_checker.py --input workbook.xlsx --dna-dir raw_dna --cousin-constraints cousins.json
 
 Dependencies: openpyxl, Pillow (Pillow is needed for the optional raster check).
     python -m pip install openpyxl pillow
@@ -16,8 +17,10 @@ with one spacer row. An RP belongs to the RIGHT edge of its cell. The name
 column and number of siblings are inferred, not fixed at three. Use the
 layout options if a hand-edited workbook cannot be auto-detected.
 
-Optional raw SNP triplet mode uses raw genotypes and physical cores inferred
-from numeric pairwise tables, with an optional coordinate-map CSV override. It compares all three genotypes simultaneously.
+Optional raw SNP consistency compares complete calls from 2–6 siblings.
+Numeric pairwise tables in the existing VP workbook are primary evidence,
+with an optional coordinate-map CSV override. The checker writes a Markdown
+report with review-only correction hypotheses (plain text via --log *.log).
 The checker never modifies the input workbook. By default the CLI writes a
 new refined copy; --check-only retains the report-only workflow. Chromosome X is
 not tested using autosomal rules. See --help for options and exit codes.
@@ -35,6 +38,7 @@ from itertools import combinations, product
 from pathlib import Path
 import colorsys
 import io
+import json
 import math
 import re
 import sys
@@ -122,6 +126,9 @@ class CheckResult:
     notes: List[str] = field(default_factory=list)
     snp_maps: Dict[int, List[SNPCore]] = field(default_factory=dict)
     refinement_edits: list = field(default_factory=list)
+    cousin_evidence: dict = field(default_factory=dict)
+    cousin_relative_evidence: dict = field(default_factory=dict)
+    correction_reviews: list = field(default_factory=list)
 
     def add(self, level, code, sheet, location, message):
         self.issues.append(Issue(level, code, sheet, location, message))
@@ -705,7 +712,7 @@ def check_pair_images(view, layout, end, states, result, stats, digit_width):
 class SNPMarker:
     rsid: str
     position: int
-    calls: Tuple[str, str, str]
+    calls: Tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -810,10 +817,12 @@ class TableSNPMap:
     candidate_count: int = 0
     notes: List[str] = field(default_factory=list)
     problem: Optional[str] = None
+    alignment_axis: str = "unavailable"
+    requires_review: bool = False
 
 
-def read_pairwise_segments(ws, names):
-    """Read only sibling-pair numeric tables in B:F, never cousin tables.
+def read_pairwise_segments(ws, names, *, pairs=None):
+    """Read numeric tables in B:F for sibling pairs or an explicit pair list.
 
     A table starts at an exact pair title followed by recognizable headers.
     An absent FIR or match table is unknown, not evidence of absence.
@@ -821,7 +830,7 @@ def read_pairwise_segments(ws, names):
     chrom = chromosome_number(ws.title)
     result = PairTables()
     aliases = {}
-    for a, b in combinations(names, 2):
+    for a, b in (combinations(names, 2) if pairs is None else pairs):
         pair = (a, b)
         for label in (a + "-" + b, b + "-" + a):
             aliases[sibling_key(label)] = (pair, "MATCH")
@@ -865,6 +874,201 @@ def read_pairwise_segments(ws, names):
             except (ValueError, TypeError, OverflowError) as exc:
                 result.problems.append("B{}: {}".format(row, exc))
             row += 1
+    return result
+
+
+
+@dataclass(frozen=True)
+class CousinEvidence:
+    sibling: str
+    cousin: str
+    colors: frozenset
+    fraction: float
+    start: int
+    end: int
+
+
+@dataclass(frozen=True)
+class CousinRelativeEvidence:
+    pair: tuple
+    cousin: str
+    side: str
+    start: int
+    end: int
+
+
+@dataclass(frozen=True)
+class CousinInterval:
+    chromosome: int
+    start: int
+    end: int
+    labels: frozenset
+    sibling: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class CousinConstraint:
+    labels: frozenset
+    intervals: tuple = ()
+    relative: bool = True
+
+
+def normalize_cousin_constraints(constraints, sibling_names, palette):
+    """Accept legacy GP/OR labels or a structured, interval-specific mapping."""
+    if constraints is None:
+        return {}
+    if not isinstance(constraints, Mapping):
+        raise ValueError("cousin_constraints must map cousin names to grandparent labels")
+    result = {}
+    siblings = {sibling_key(n): n for n in sibling_names}
+    seen = set(siblings)
+    known = set(palette.labels.values()) if palette is not None else None
+
+    def parse_labels(name, labels):
+        if isinstance(labels, str):
+            labels = [labels]
+        if not isinstance(labels, (list, tuple)) or not labels or any(
+                not isinstance(label, str) or not gp_name(label) for label in labels):
+            raise ValueError("Cousin {!r} requires one or more grandparent labels".format(name))
+        choices = frozenset(map(gp_name, labels))
+        if known is not None and choices - known:
+            raise ValueError("Cousin {!r}: unknown grandparent label(s) {} (known: {})".format(
+                name, sorted(choices-known), sorted(known)))
+        return choices
+
+    for name, spec in constraints.items():
+        if not isinstance(name, str) or not clean(name) or sibling_key(name) in seen:
+            raise ValueError("Duplicate, invalid or sibling cousin name: {!r}".format(name))
+        seen.add(sibling_key(name))
+        if not isinstance(spec, Mapping):
+            spec = {"grandparents": spec}
+        if set(spec) - {"grandparents", "intervals", "relative"}:
+            raise ValueError("Cousin {!r}: unknown constraint field".format(name))
+        choices = parse_labels(name, spec.get("grandparents"))
+        relative = spec.get("relative", True)
+        if not isinstance(relative, bool):
+            raise ValueError("Cousin {!r}: relative must be boolean".format(name))
+        intervals = []
+        entries = spec.get("intervals", [])
+        if not isinstance(entries, (list, tuple)):
+            raise ValueError("Cousin {!r}: intervals must be a list".format(name))
+        for entry in entries:
+            if not isinstance(entry, Mapping) or set(entry) - {
+                    "chromosome", "start_bp", "end_bp", "grandparents", "sibling"}:
+                raise ValueError("Cousin {!r}: invalid interval fields".format(name))
+            chrom = chromosome_number(entry.get("chromosome"))
+            try:
+                start = positive_integer(entry.get("start_bp"))
+                end = positive_integer(entry.get("end_bp"))
+            except (TypeError, ValueError, OverflowError):
+                raise ValueError("Cousin {!r}: invalid genomic interval".format(name)) from None
+            if chrom is None or start is None or end is None or start > end:
+                raise ValueError("Cousin {!r}: invalid genomic interval".format(name))
+            labels = parse_labels(name, entry.get("grandparents"))
+            if not labels <= choices:
+                raise ValueError("Cousin {!r}: interval GP labels must be a subset of grandparents".format(name))
+            sibling = None
+            if "sibling" in entry:
+                sibling = siblings.get(sibling_key(entry["sibling"]))
+                if sibling is None:
+                    raise ValueError("Cousin {!r}: unknown interval sibling".format(name))
+            interval = CousinInterval(chrom, start, end, labels, sibling)
+            if any(old.chromosome == chrom and old.start <= end and start <= old.end
+                   and (old.sibling is None or sibling is None or old.sibling == sibling)
+                   for old in intervals):
+                raise ValueError("Cousin {!r}: overlapping applicable interval overrides".format(name))
+            intervals.append(interval)
+        result[clean(name)] = CousinConstraint(choices, tuple(intervals), relative)
+    return result
+
+
+def cousin_core_evidence(view, layout, palette, cores, states, tables, constraints,
+                         result, *, minimum_cm, minimum_snps, provisional=False):
+    """Retain inclusive positive intervals; an override is not itself a match."""
+    evidence = {}
+    if not constraints or not cores or palette is None:
+        return evidence
+    if tables.problems:
+        for problem in tables.problems:
+            result.add("WARNING", "COUSIN_TABLE_INPUT", view.ws.title, "", problem)
+        return evidence
+    intervals = {}
+    rejected = 0
+    for seg in tables.segments:
+        if (seg.cm is None or seg.snps is None or seg.cm < minimum_cm
+                or seg.snps < minimum_snps):
+            rejected += 1
+            continue
+        intervals.setdefault(seg.pair, []).append((seg.start, seg.end))
+    result.notes.append("  {} cousin comparisons: {} accepted pair(s), {} segment(s) below "
+                        "or missing cM/SNP screening thresholds.".format(
+                            view.ws.title, len(intervals), rejected))
+    for (sibling, cousin), pieces in intervals.items():
+        spec = constraints[cousin]
+        merged = merge_bp_intervals(pieces)
+        for core in cores:
+            overlaps = [(max(a,core.start), min(b,core.end)) for a,b in merged
+                        if a<=core.end and b>=core.start]
+            fraction = sum(b-a+1 for a,b in overlaps)/(core.end-core.start+1)
+            if fraction == 0:
+                continue
+            address = get_column_letter(core.column)
+            overrides = [o for o in spec.intervals if o.chromosome == core.chromosome
+                         and o.sibling in (None, sibling)]
+            if fraction < .85 and fraction >= .15:
+                result.add("INFO", "COUSIN_PARTIAL_CORE", view.ws.title, address,
+                           "{} / {}: positive IBD covers {:.0%} of core; overlap {} bp. "
+                           "Evidence applies only within overlap; endpoint is not proof of RP.".format(
+                               sibling, cousin, fraction, overlaps))
+            for start, end in overlaps:
+                cuts = {start, end+1}
+                for o in overrides:
+                    if o.start <= end and o.end >= start:
+                        cuts.update((max(start,o.start), min(end,o.end)+1))
+                cuts = sorted(cuts)
+                for a, stop in zip(cuts, cuts[1:]):
+                    labels = next((o.labels for o in overrides if o.start <= a <= o.end), spec.labels)
+                    colors = frozenset(c for c, label in palette.labels.items() if label in labels)
+                    if not colors:
+                        continue
+                    frac = (stop-a)/(core.end-core.start+1)
+                    evidence.setdefault(core.column, []).append(
+                        CousinEvidence(sibling, cousin, colors, frac, a, stop-1))
+                    relevant = [states.get((sibling, side, core.column)) for side in SIDES
+                                if palette.sides[side] & colors]
+                    if relevant and all(c is not None for c in relevant) and not colors.intersection(relevant):
+                        result.add("WARNING" if frac >= .15 else "INFO", "COUSIN_ASSIGNMENT_MISMATCH", view.ws.title, address,
+                                   "{} / {}: positive {}–{} bp ({:.0%} of core) favors {}; assignment excludes it. "
+                                   "{}Existing cells retained.".format(
+                                       sibling, cousin, a, stop-1, frac,
+                                       " or ".join(sorted(palette.originals[palette.labels[c]] for c in colors)),
+                                       "Provisional coordinate mapping; " if provisional else ""))
+    return evidence
+
+
+def cousin_relative_evidence(evidence, constraints, palette):
+    """Same-cousin overlap on a single parental side: soft, not triangulation.
+
+    Two absolute assignments already specifying the same color need no
+    extra vote. A multi-side connection cannot identify a shared homolog.
+    """
+    from itertools import combinations
+    result = {}
+    for col, rows in evidence.items():
+        for a, b in combinations(rows, 2):
+            if a.cousin != b.cousin or a.sibling == b.sibling or not constraints[a.cousin].relative:
+                continue
+            start, end = max(a.start,b.start), min(a.end,b.end)
+            if start > end or not a.colors & b.colors:
+                continue
+            if len(a.colors | b.colors) == 1:
+                continue
+            sides = [side for side in SIDES if (a.colors | b.colors) <= palette.sides[side]]
+            if len(sides) != 1:
+                continue
+            item = CousinRelativeEvidence(tuple(sorted((a.sibling,b.sibling))),
+                                          a.cousin, sides[0], start, end)
+            result.setdefault(col, []).append(item)
     return result
 
 
@@ -912,11 +1116,44 @@ def numeric_rp_windows(tables, group_bp=400000, join_bp=100000):
     return lo, hi, groups, points
 
 
-def align_rp_windows(ws, layout, end, candidates, lo, hi, ambiguity=0.008):
+def rp_rank_positions(marker_positions, lo, hi, block_count):
+    """Return an ordered, chromosome-spanning marker-rank proxy or a reason.
+
+    Main-branch VP in non-linear mode plots binned SNP indices, not bp.
+    Complete common sibling SNPs approximate its plotted marker set. Do not
+    stretch a local SNP excerpt (e.g. a single candidate RP region) over an
+    entire chromosome. Keep repeated positions: distinct SNP records at a
+    shared bp can each occupy a plotted marker slot.
+    """
+    if marker_positions is None:
+        return [], "no raw marker positions available"
+    positions = sorted(int(p) for p in marker_positions if p is not None)
+    if not positions:
+        return [], "no raw marker positions available"
+    if hi <= lo:
+        return [], "invalid numeric segment span"
+    # Heuristic coverage check, not a guarantee of identical source arrays.
+    # Allow small differences at the two ends of the observed segment span.
+    tolerance = max(100000, int(0.01 * (hi - lo)))
+    if positions[0] > lo + tolerance or positions[-1] < hi - tolerance:
+        return [], "raw marker positions do not span the numeric chromosome interval"
+    positions = positions[bisect_left(positions, lo):bisect_right(positions, hi)]
+    if len(positions) < max(20, 4 * block_count) or len(set(positions)) < block_count + 1:
+        return [], "too few raw marker positions for chromosome-wide rank alignment"
+    if positions[0] > lo + tolerance or positions[-1] < hi - tolerance:
+        return [], "insufficient raw marker coverage inside the numeric span"
+    return positions, None
+
+
+def align_rp_windows(ws, layout, end, candidates, lo, hi, ambiguity=0.008,
+                     *, marker_positions=None, digit_width=7.0):
     """Ordered subset alignment; envelope all near-optimal placements.
 
-    Relative widths are a weak placement proxy, not physical coordinates.
-    RP names are soft hints. Phase colors and raw SNP calls never enter.
+    Prefer cumulative marker rank when a chromosome-spanning raw SNP axis
+    is available. Otherwise physical fractions are a weak fallback only.
+    Keep candidate windows in actual bp coordinates in both cases.
+    RP names are soft hints. Phase colors and genotype compatibility scores
+    never enter candidate selection.
     Returns best indices, envelopes per RP, maximum relative-width residual.
     """
     n = end - layout.first_col
@@ -925,12 +1162,19 @@ def align_rp_windows(ws, layout, end, candidates, lo, hi, ambiguity=0.008):
     m = len(candidates)
     if m < n:
         return None, [], None
-    widths = [column_pixels(ws, c, 7.0) for c in range(layout.first_col, end+1)]
+    widths = [column_pixels(ws, c, digit_width) for c in range(layout.first_col, end+1)]
     if any(w <= 0 for w in widths) or hi <= lo:
         return None, [], None
     total = sum(widths)
     fractions = [sum(widths[:i+1])/total for i in range(n)]
-    centers = [((g.start+g.end)/2-lo)/(hi-lo) for g in candidates]
+    positions, _ = rp_rank_positions(marker_positions, lo, hi, n + 1)
+    if positions:
+        count = len(positions)
+        centers = [(bisect_left(positions, g.start) +
+                    bisect_left(positions, g.end)) / (2.0 * count)
+                   for g in candidates]
+    else:
+        centers = [((g.start+g.end)/2-lo)/(hi-lo) for g in candidates]
     if n == m:
         return list(range(m)), list(candidates), max(abs(f-c) for f,c in zip(fractions, centers))
     # Dynamic programming: all alignments must preserve endpoint order.
@@ -987,7 +1231,8 @@ def align_rp_windows(ws, layout, end, candidates, lo, hi, ambiguity=0.008):
 
 
 def make_table_snp_map(ws, layout, end, tables=None, *,
-                       group_bp=400000, join_bp=100000, pad_bp=100000):
+                       group_bp=400000, join_bp=100000, pad_bp=100000,
+                       marker_positions=None, rp_axis="auto", digit_width=7.0):
     """Build provisional inclusive phase cores from numeric VP tables.
 
     Returns TableSNPMap. Missing alignment sets problem; near-ties widen RP
@@ -995,6 +1240,8 @@ def make_table_snp_map(ws, layout, end, tables=None, *,
     """
     if min(group_bp, join_bp, pad_bp) < 0:
         raise ValueError("numeric RP tolerances cannot be negative")
+    if rp_axis not in ("auto", "snp-rank", "physical"):
+        raise ValueError("invalid RP alignment axis")
     tables = tables if tables is not None else read_pairwise_segments(ws, layout.names)
     result = TableSNPMap()
     lo, hi, groups, points = numeric_rp_windows(tables, group_bp, join_bp)
@@ -1015,16 +1262,65 @@ def make_table_snp_map(ws, layout, end, tables=None, *,
         result.problem = "{} numeric endpoint candidates for {} RP boundaries; no complete map".format(
             len(candidates), n)
         return result
-    chosen, envelopes, residual = align_rp_windows(ws, layout, end, candidates, lo, hi)
+    rank_positions = None
+    if rp_axis == "physical":
+        result.alignment_axis = "physical (explicit)"
+        result.notes.append("RP alignment axis: physical fractions (explicit override).")
+    else:
+        rank_positions, reason = rp_rank_positions(marker_positions, lo, hi, n + 1)
+        if reason is None:
+            result.alignment_axis = "SNP rank"
+            result.notes.append("RP alignment axis: SNP rank ({} complete common markers "
+                                "within numeric span; provisional).".format(len(rank_positions)))
+        elif rp_axis == "snp-rank":
+            result.problem = "SNP-rank alignment required but unavailable: " + reason
+            return result
+        else:
+            result.alignment_axis = "physical fallback"
+            result.notes.append("RP alignment axis: physical-fraction fallback ({})".format(reason)
+                                + "; non-linear VP widths need marker ranks.")
+            if len(candidates) > n:
+                result.requires_review = True
+                result.notes.append("Physical fallback must choose a subset of endpoints; "
+                                    "mapping requires review before assignment refinement.")
+    chosen, envelopes, residual = align_rp_windows(
+        ws, layout, end, candidates, lo, hi,
+        marker_positions=rank_positions, digit_width=digit_width)
     if chosen is None:
         result.problem = "cannot align numeric endpoints to the phase columns"
         return result
+    # A fixed bp grouping can collapse distinct, very narrow plotted blocks
+    # (e.g. Chr4 T). If a marker-rank fit is poor despite enough groups,
+    # retry with progressively finer grouping. Use width residual only,
+    # not phase colors or genotype conflicts, to select the improved map.
+    if rank_positions and residual > 0.01 and candidates is groups:
+        original_residual = residual
+        best_group_bp = group_bp
+        tolerance = group_bp
+        while tolerance > 0 and residual > 0.01:
+            tolerance = tolerance // 2 if tolerance > 10000 else 0
+            _, _, finer_groups, _ = numeric_rp_windows(tables, tolerance, join_bp)
+            if len(finer_groups) < n:
+                continue
+            trial, trial_envelopes, trial_residual = align_rp_windows(
+                ws, layout, end, finer_groups, lo, hi,
+                marker_positions=rank_positions, digit_width=digit_width)
+            if trial is not None and trial_residual < residual:
+                candidates, chosen, envelopes, residual = (
+                    finer_groups, trial, trial_envelopes, trial_residual)
+                best_group_bp = tolerance
+        if best_group_bp != group_bp:
+            result.candidate_count = len(candidates)
+            result.notes.append("Reduced endpoint grouping from {} to {} bp to preserve "
+                                "narrow displayed blocks; width residual {:.2%} -> {:.2%}."
+                                .format(group_bp, best_group_bp, original_residual, residual))
     selected = envelopes
     ambiguous = sum(g != candidates[j] for g,j in zip(envelopes,chosen))
     if ambiguous:
         result.notes.append("{} RP window(s) widened to cover near-optimal endpoint alignments; "
                             "overlapping windows leave no stable intervening core.".format(ambiguous))
-    if residual > 0.20:
+    if residual > (0.02 if rank_positions else 0.20):
+        result.requires_review = True
         result.notes.append("Large relative-width residual ({:.1%}); endpoint order is provisional, "
                             "review or override before interpreting conflicts.".format(residual))
     result.windows = selected
@@ -1036,14 +1332,15 @@ def make_table_snp_map(ws, layout, end, tables=None, *,
     if missing_pairs:
         result.notes.append("No named MATCH table for {} (not proof of NIR).".format(
             ", ".join("-".join(p) for p in missing_pairs)))
-    # Keep the full endpoint group plus a symmetric padding. Reduce padding,
-    # never the group itself, when adjacent windows are very close.
+    # Keep each complete endpoint group. For nearby windows, pad at most
+    # one fifth of the intervening space on each side rather than consuming
+    # essentially the whole narrow block (e.g. Chr4 T).
     bounds = []
     for i,g in enumerate(selected):
         left_limit = lo-1 if not i else selected[i-1].end
         right_limit = hi+1 if i+1 == len(selected) else selected[i+1].start
-        left_pad = min(pad_bp, max(0, (g.start-left_limit-2)//2)) if i else min(pad_bp, g.start-lo-1)
-        right_pad = min(pad_bp, max(0, (right_limit-g.end-2)//2)) if i+1 < len(selected) else min(pad_bp, hi-g.end-1)
+        left_pad = min(pad_bp, max(0, (g.start-left_limit-2)//5)) if i else min(pad_bp, g.start-lo-1)
+        right_pad = min(pad_bp, max(0, (right_limit-g.end-2)//5)) if i+1 < len(selected) else min(pad_bp, hi-g.end-1)
         bounds.append((g.start-max(0,left_pad), g.end+max(0,right_pad)))
     for i in range(n+1):
         start = lo if not i else bounds[i-1][1]+1
@@ -1107,8 +1404,8 @@ def build_raw_snp_triplets(records_by_name, names, chromosomes):
     DataFrames (rsid, chromosome, position, allele1, allele2). No pandas import
     is required. Original inputs are not modified.
     """
-    if len(names) != 3:
-        raise ValueError("raw SNP triplet mode requires exactly three siblings")
+    if not 2 <= len(names) <= 6:
+        raise ValueError("raw SNP consistency supports 2–6 siblings")
     sources = {}
     for name, records in records_by_name.items():
         key = sibling_key(name)
@@ -1505,11 +1802,11 @@ def check_unphased_table_snps(view, layout, tables, markers, result, stats,
                               pad_bp, cluster_bp, min_cluster):
     """Check positive table constraints without assuming labeled grandparents.
 
-    Each locus can use any of the 16 equality patterns for three siblings.
+    Each locus can use any of the equality patterns for 2–6 siblings.
     This is a feasibility screen, not a chromosome-wide phasing solution.
     Absence of an accepted match or FIR is not a constraint here.
     """
-    pairs = list(combinations(range(3), 2))
+    pairs = list(combinations(range(len(layout.names)), 2))
     intervals = {}
     for segment in tables.segments:
         if segment.end-segment.start >= 2*pad_bp:
@@ -1526,8 +1823,8 @@ def check_unphased_table_snps(view, layout, tables, markers, result, stats,
         return i >= 0 and pos <= ends[i]
 
     patterns = []
-    for a,b,c,d in product((0,1), repeat=4):
-        state = (0,2,a,b+2,c,d+2)
+    for bits in product((0,1), repeat=2*(len(layout.names)-1)):
+        state = (0,2) + tuple(k + (2 if i%2 else 0) for i,k in enumerate(bits))
         sharing = tuple(sum(state[2*i+k] == state[2*j+k] for k in (0,1))
                         for i,j in pairs)
         patterns.append((state_pattern(state), sharing))
@@ -1578,24 +1875,41 @@ def check_open_workbook(wb, *, source_name="<open workbook>", name_col=None,
                         first_col=None, rp_row=None, first_sibling_row=None,
                         siblings=None, stride=3, check_images=False, digit_width=7.0,
                         raw_snps=None, raw_genotypes=None, snp_map=None,
+                        dna_dir=None, vp_config=None, cousin_constraints=None,
+                        cousin_min_cm=7.0, cousin_min_snps=200, vp_engine=None,
                         snp_cluster_bp=100000, snp_min_cluster=3,
                         rp_group_bp=400000, segment_join_bp=100000, rp_pad_bp=100000,
-                        phase_assigned=True, check_tables=True, refine=False,
+                        rp_axis="auto", phase_assigned=True, check_tables=True, refine=False,
                         refinement_transition_mode="bherer_sex_specific",
-                        refinement_bherer_map=None):
+                        refinement_bherer_map=None, evaluate_hypotheses=None):
     """Core API for Visual Phaser and the CLI. Returns CheckResult.
 
     The caller owns wb and all genotype inputs. No save, close, printing, or
     report creation is performed. Use phase_assigned=False on a newly generated
     unassigned workbook; no four-grandparent labels are assumed in that mode.
     Numeric table mapping is automatic; snp_map can override mapped chromosomes.
+    Optional cousin_constraints maps known cousin names to a GP label, a list
+    of alternatives, or a mapping with grandparents, interval overrides and
+    a relative-overlap setting. Read saved positive VP tables first, otherwise reuse VP's
+    scanner with available original genotypes. dna_dir loads original VP files;
+    raw_genotypes accepts the generator's cache (including cousins).
+    evaluate_hypotheses defaults to refine for API compatibility. It adds
+    review-only correction rankings, including for unassigned workbooks.
     """
-    if raw_snps is not None and raw_genotypes is not None:
-        raise ValueError("Choose raw_snps or raw_genotypes, not both")
+    if evaluate_hypotheses is None:
+        evaluate_hypotheses = refine
+    if sum(x is not None for x in (raw_snps, raw_genotypes, dna_dir)) > 1:
+        raise ValueError("Choose one of raw_snps, raw_genotypes or dna_dir")
+    if vp_config is not None and vp_engine is not None:
+        raise ValueError("Choose vp_config or an already loaded vp_engine")
+    if not math.isfinite(cousin_min_cm) or cousin_min_cm < 0 or cousin_min_snps < 1:
+        raise ValueError("Invalid cousin cM/SNP thresholds")
     if snp_cluster_bp < 1 or snp_min_cluster < 2:
         raise ValueError("invalid SNP cluster settings")
     if min(rp_group_bp, segment_join_bp, rp_pad_bp) < 0:
         raise ValueError("numeric RP tolerances cannot be negative")
+    if rp_axis not in ("auto", "snp-rank", "physical"):
+        raise ValueError("invalid RP alignment axis")
     manual = (validate_snp_map(snp_map) if isinstance(snp_map, Mapping)
               else load_snp_map(snp_map) if snp_map is not None else {})
     result = CheckResult()
@@ -1671,29 +1985,83 @@ def check_open_workbook(wb, *, source_name="<open workbook>", name_col=None,
         result.add("ERROR", "NO_AUTOSOMES", "", "", "No readable autosomal phase sheets.")
         return result
     palette = infer_palette(usable, result) if phase_assigned else None
-    if refine and palette is not None:
+    # A VP configuration may carry the same relationship map, so the
+    # generator/CLI can use a single configuration file.
+    if cousin_constraints is None and (vp_config is not None or vp_engine is not None):
+        if vp_engine is None:
+            try:
+                from .vp_checker_inputs import load_engine
+            except ImportError:
+                from vp_checker_inputs import load_engine
+            vp_engine = load_engine(vp_config)
+        cousin_constraints = getattr(getattr(vp_engine, "_cfg", None),
+                                     "COUSIN_CONSTRAINTS", None)
+    constraints = normalize_cousin_constraints(cousin_constraints, reference.names, palette)
+    if constraints:
+        result.notes.append("Cousin pedigree constraints (positive MATCH/FIR only; "
+                            "screening >= {} cM and >= {} SNPs; no match is unknown):".format(
+                                cousin_min_cm, cousin_min_snps))
+        for name, spec in constraints.items():
+            result.notes.append("  {}: {}; relative overlap={}".format(
+                name, " or ".join(sorted(spec.labels)), spec.relative))
+            for o in spec.intervals:
+                result.notes.append("    Chr{} {}–{} bp ({}): {}".format(
+                    o.chromosome, o.start, o.end, o.sibling or "all siblings", " or ".join(sorted(o.labels))))
+        if palette is None:
+            result.notes.append("No named palette; cousin assignments cannot be evaluated yet.")
+    # Original raw DNA files are optional. A loaded engine can be supplied
+    # directly by Visual Phaser, avoiding a second engine import.
+    if dna_dir is not None or (vp_config is not None and raw_genotypes is None and raw_snps is None):
         try:
-            from .workbook_refinement import plan_sheet, TransitionPrior
+            from .vp_checker_inputs import load_engine, load_genotypes
         except ImportError:
-            from workbook_refinement import plan_sheet, TransitionPrior
+            from vp_checker_inputs import load_engine, load_genotypes
+        vp_engine = vp_engine or load_engine(vp_config)
+        raw_genotypes, missing = load_genotypes(
+            vp_engine, dna_dir if dna_dir is not None else vp_engine.FILES_PATH,
+            reference.names, constraints)
+        result.notes.append("Original DNA files loaded via Visual Phaser (no intermediate XLSX).")
+        if missing:
+            result.notes.append("No original DNA file for cousins {}; using saved comparisons if present.".format(
+                ", ".join(missing)))
+    # Raw inputs may be single-use iterators. Materialize only in that case,
+    # so the triplet builder and optional cousin scanner can share them.
+    if raw_genotypes is not None and constraints:
+        raw_genotypes = {name: (records if hasattr(records, "columns") or isinstance(records, (list,tuple))
+                                else list(records)) for name, records in raw_genotypes.items()}
+    cousin_scanner = None
+    scanned_pairs = set()
+    if (refine and palette is not None) or evaluate_hypotheses:
+        try:
+            from .workbook_refinement import plan_sheet, TransitionPrior, evaluate_correction_hypotheses
+        except ImportError:
+            from workbook_refinement import plan_sheet, TransitionPrior, evaluate_correction_hypotheses
         prior = TransitionPrior(refinement_transition_mode, str(refinement_bherer_map or ''))
         prior.load()
-        result.notes.append("Refinement: named-state soft evidence, " + prior.mode +
-                            "; provisional fills only, all populated assignments and RPs preserved.")
+        if refine and palette is not None:
+            result.notes.append("Refinement: named-state soft evidence, " + prior.mode +
+                                "; provisional fills only, all populated assignments and RPs preserved.")
+        if evaluate_hypotheses:
+            result.notes.append("Correction hypotheses: local same-grid review, 0–2 internal track switches, " +
+                                prior.mode + "; no cousin or raw DNA requirement; no corrections written.")
     available = {chromosome_number(view.ws.title) for view, _, _ in usable}
     if set(manual) - available:
         raise ValueError("SNP map refers to unavailable phase sheets: {}".format(sorted(set(manual)-available)))
     has_raw = raw_snps is not None or raw_genotypes is not None
+    if has_raw and not 2 <= len(reference.names) <= 6:
+        result.add("INFO","RAW_SIZE_LIMIT","","",
+                   "Complete-locus SNP consistency supports 2–6 siblings; numeric table checks still run.")
+        has_raw = False
     raw_markers, raw_counts = {}, {}
     if has_raw:
         if raw_snps is not None:
             raw_markers, raw_counts, duplicates = load_raw_snp_triplets(raw_snps, reference.names, available)
         else:
             raw_markers, raw_counts, duplicates = build_raw_snp_triplets(raw_genotypes, reference.names, available)
-        result.notes.extend(["", "RAW SNP TRIPLET CONSISTENCY",
+        result.notes.extend(["", "RAW SNP CONSISTENCY",
             "-" * 78, "Raw SNP source: {}".format(raw_snps if raw_snps is not None else "in-memory genotypes"),
             "Coordinate map: numeric sibling MATCH/FIR tables unless overridden; same genome build required.",
-            "Triplet order: {}".format(", ".join(reference.names)),
+            "Sibling order: {}".format(", ".join(reference.names)),
             "Duplicate SNP records: {}; contradictory duplicate calls excluded.".format(duplicates),
             "Counts are minimum incompatible calls, not probabilities or proven genotyping errors."])
         if not any(raw_markers.values()):
@@ -1716,11 +2084,14 @@ def check_open_workbook(wb, *, source_name="<open workbook>", name_col=None,
             if any(not layout.first_col <= c.column <= end for c in cores):
                 raise ValueError("SNP map {} contains a column outside the phase blocks".format(ws.title))
         else:
-            derived = make_table_snp_map(ws, layout, end, tables, group_bp=rp_group_bp,
-                                         join_bp=segment_join_bp, pad_bp=rp_pad_bp)
+            derived = make_table_snp_map(
+                ws, layout, end, tables, group_bp=rp_group_bp,
+                join_bp=segment_join_bp, pad_bp=rp_pad_bp,
+                marker_positions=[m.position for m in raw_markers.get(chrom, ())],
+                rp_axis=rp_axis, digit_width=digit_width)
             cores = derived.cores
-            source = "numeric tables (provisional)"
-            map_review = any(note.startswith("Large relative-width residual") for note in derived.notes)
+            source = "numeric tables (provisional; {})".format(derived.alignment_axis)
+            map_review = derived.requires_review
             result.notes.extend("  {} {}".format(ws.title, note) for note in derived.notes)
             if derived.problem or not cores:
                 result.add("WARNING" if raw_counts.get(chrom) else "INFO",
@@ -1758,14 +2129,101 @@ def check_open_workbook(wb, *, source_name="<open workbook>", name_col=None,
                            "Raw calls available but no usable phase assignments or coordinate map.")
         elif has_raw and chrom in manual:
             result.add("INFO", "RAW_NO_COVERAGE", ws.title, "", "No raw SNP records for this chromosome.")
+        cousin_evidence = {}
+        relative_evidence = {}
+        if constraints and states is not None:
+            pairs = [(name, cousin) for name in layout.names for cousin in constraints]
+            cousin_tables = read_pairwise_segments(ws, layout.names, pairs=pairs)
+            present_pairs = {pair for pair, _ in cousin_tables.present}
+            from_raw = 0
+            # Use saved VP tables first. A missing pair is not a negative
+            # match. If both originals are available, reuse the VP scanner.
+            raw_keys = set(map(sibling_key, raw_genotypes)) if raw_genotypes is not None else set()
+            if not cousin_tables.problems:
+                for pair in pairs:
+                    if pair in present_pairs or not all(sibling_key(n) in raw_keys for n in pair):
+                        continue
+                    if cousin_scanner is None:
+                        try:
+                            from .vp_checker_inputs import load_engine, CousinScanner
+                        except ImportError:
+                            from vp_checker_inputs import load_engine, CousinScanner
+                        vp_engine = vp_engine or load_engine(vp_config)
+                        cousin_scanner = CousinScanner(vp_engine, raw_genotypes,
+                                                       cousin_min_cm, cousin_min_snps)
+                        result.notes.append("Using original VP cousin scanner: HIR > {} cM, > {} SNPs; "
+                                            "observed-only calls, map {}.".format(
+                                                cousin_scanner.min_cm, cousin_scanner.min_snps,
+                                                cousin_scanner.map_path))
+                    comparison, problem = cousin_scanner.compare(*pair, chrom)
+                    if comparison is None:
+                        # Avoid printing the same cross-build failure 22 times.
+                        if (pair, problem) not in scanned_pairs:
+                            result.add("WARNING", "COUSIN_RAW_UNAVAILABLE", ws.title, "",
+                                       "{} / {}: {}".format(*pair, problem))
+                            scanned_pairs.add((pair, problem))
+                        continue
+                    from_raw += 1
+                    for kind, frame in zip(("MATCH", "FIR"), comparison):
+                        for c, start, finish, n, cm in frame.itertuples(index=False, name=None):
+                            cousin_tables.segments.append(PairSegment(
+                                pair, kind, chrom, int(start), int(finish), int(n), float(cm)))
+            result.notes.append("  {} cousin evidence: {} saved pair(s), {} newly scanned pair(s), "
+                                "{} without comparison data.".format(
+                                    ws.title, len(present_pairs), from_raw,
+                                    len(pairs)-len(present_pairs)-from_raw))
+            cousin_evidence = cousin_core_evidence(
+                view, layout, palette, cores, states, cousin_tables, constraints, result,
+                minimum_cm=cousin_min_cm, minimum_snps=cousin_min_snps, provisional=map_review)
+            result.cousin_evidence[chrom] = cousin_evidence
+            relative_evidence = cousin_relative_evidence(cousin_evidence, constraints, palette)
+            result.cousin_relative_evidence[chrom] = relative_evidence
+            for col, rows in sorted(relative_evidence.items()):
+                for m in rows:
+                    result.notes.append("    {} {} / {} via {}: same {} GP hypothesis {}–{} bp (not triangulation).".format(
+                        get_column_letter(col), *m.pair, m.cousin, m.side, m.start, m.end))
+                    assigned = [states.get((name,m.side,col)) for name in m.pair]
+                    if all(c is not None for c in assigned) and assigned[0] != assigned[1]:
+                        result.add("INFO", "COUSIN_RELATIVE_MISMATCH", ws.title, get_column_letter(col),
+                                   "{} / {} via {}: overlapping {}–{} bp suggests same {} GP, "
+                                   "but workbook colors differ. Conditional evidence, not triangulation; "
+                                   "existing assignments retained.".format(
+                                       *m.pair, m.cousin, m.start, m.end, m.side))
+            for pair in pairs:
+                supported_cols = []
+                partial_cols = []
+                for col, rows in sorted(cousin_evidence.items()):
+                    matches = [m for m in rows if (m.sibling,m.cousin)==pair]
+                    if not matches:
+                        continue
+                    coverage = sum(m.fraction for m in matches)
+                    (supported_cols if coverage >= .85 else partial_cols).append(get_column_letter(col))
+                    for m in matches:
+                        result.notes.append("    {} {} / {}: {}–{} bp ({:.0%}); GP alternatives: {}.".format(
+                            get_column_letter(col), *pair, m.start, m.end, m.fraction,
+                            " or ".join(sorted(palette.originals[palette.labels[c]] for c in m.colors))))
+                if supported_cols:
+                    result.notes.append("    {} / {} positive cores: {}".format(
+                        pair[0], pair[1], ", ".join(supported_cols)))
+                if partial_cols:
+                    result.notes.append("    {} / {} partial interval cores: {}".format(
+                        pair[0], pair[1], ", ".join(partial_cols)))
         if refine and states is not None:
             result.refinement_edits.extend(plan_sheet(
                 view, layout, end, palette, cores, tables if check_tables else PairTables(), markers, states, result,
-                prior, allow_fills=not map_review and not any(
+                prior, cousin_evidence=cousin_evidence, relative_evidence=relative_evidence, allow_fills=not map_review and not any(
                     issue.code in {"LAYOUT_FALLBACK", "SIBLING_SET_MISMATCH",
                                    "SIBLING_LABEL_MISMATCH", "VERTICAL_PHASE_MERGE",
-                                   "PALETTE_LOW_CONFIDENCE"}
+                                   "PALETTE_LOW_CONFIDENCE", "COUSIN_TABLE_INPUT"}
                     and issue.sheet in ("",ws.title) for issue in result.issues)))
+        if evaluate_hypotheses:
+            evaluate_correction_hypotheses(
+                view,layout,palette,cores,tables if check_tables else PairTables(),markers,states or {},
+                result,prior,coordinate_review=map_review or palette is None or any(
+                    issue.code in {"LAYOUT_FALLBACK","SIBLING_SET_MISMATCH","SIBLING_LABEL_MISMATCH",
+                                   "VERTICAL_PHASE_MERGE","PALETTE_LOW_CONFIDENCE"}
+                    and issue.sheet in ("",ws.title) for issue in result.issues),
+                cousin_evidence=cousin_evidence,relative_evidence=relative_evidence)
     if has_raw:
         result.notes.append("Raw input coverage: {} of {} autosomes contain raw records.".format(
             sum(bool(raw_counts[c]) for c in available), len(available)))
@@ -1782,13 +2240,37 @@ def write_snp_map(path, maps):
                 writer.writerow((chrom, get_column_letter(c.column), c.start, c.end))
 
 
-def format_check_report(result):
-    return "\n".join(result.lines()) + "\n"
+def format_check_report(result, format="text"):
+    """Legacy text remains supported; Markdown is the default CLI report."""
+    if format == "markdown":
+        try:
+            from .workbook_refinement import format_markdown_report
+        except ImportError:
+            from workbook_refinement import format_markdown_report
+        return format_markdown_report(result)
+    if format != "text":
+        raise ValueError("Report format must be text or markdown")
+    lines=list(result.lines())
+    if result.correction_reviews:
+        lines.extend(["", "CORRECTION HYPOTHESES (review only)", "-"*78])
+        for review in result.correction_reviews:
+            lines.append("{} {} ({:,}–{:,} bp): {}".format(review.sheet,review.column,review.start,review.end,", ".join(review.reasons)))
+            for h in review.hypotheses:
+                lines.append("  {}: score {:.3f}; sensitivity {:.3f}; minimum raw call changes {}; tied paths {}.".format(
+                    h.family,h.metrics.cost,h.metrics.sensitivity_cost,h.metrics.raw_calls,h.tied_paths))
+                for address,a,b,old,new in h.changes:
+                    lines.append("    {} {:,}–{:,}: {} -> {}".format(address,a,b,old,new))
+                for cut,lo,hi,tracks in h.switches:
+                    lines.append("    candidate internal switch near {:,} bp (flanks {:,}–{:,}): {}".format(cut,lo,hi,", ".join(tracks)))
+                for address,action,old,new,a,b in h.boundary_reviews:
+                    lines.append("    {} {}: {} -> {}; gap {:,}–{:,} bp".format(address,action,old,new,a,b))
+    return "\n".join(lines) + "\n"
 
 
-def write_check_report(result, log="check_result.log", stream=None):
-    """Explicit reporting step for the public API. Returns the report text."""
-    report = format_check_report(result)
+def write_check_report(result, log="check_result.md", stream=None, format=None):
+    """Explicit report step; auto-detect Markdown by .md suffix."""
+    format = format or ("markdown" if log is not None and Path(log).suffix.lower()==".md" else "text")
+    report = format_check_report(result,format)
     if log is not None:
         Path(log).write_text(report, encoding="utf-8")
     if stream is not None:
@@ -1806,7 +2288,10 @@ def main(argv=None):
                                      epilog="Exit codes: 0=no errors; 1=inconsistencies (or warnings with "
                                             "--strict); 2=input/processing failure.")
     parser.add_argument("--input", required=True, type=Path, help="Visual Phaser XLSX workbook")
-    parser.add_argument("--log", default=Path("check_result.log"), type=Path, help="UTF-8 output log")
+    parser.add_argument("--log", "--report", dest="log", default=Path("check_result.md"), type=Path,
+                        help="Output report (default Markdown; .log/.txt retain plain text)")
+    parser.add_argument("--report-format", choices=("markdown","text"), help="Override format inferred from report filename")
+    parser.add_argument("--no-hypotheses", action="store_true", help="Skip review-only local correction search")
     parser.add_argument("--output", type=Path, help="New refined workbook (default: INPUT_refined.xlsx)")
     parser.add_argument("--check-only", action="store_true", help="Report only; do not create a workbook")
     parser.add_argument("--refine-transition-mode", choices=("fixed","bherer_sex_average","bherer_sex_specific"),
@@ -1822,9 +2307,20 @@ def main(argv=None):
     parser.add_argument("--stride", type=int, default=3, help="Rows per sibling including spacer")
     parser.add_argument("--digit-width", type=float, default=7.0,
                         help="Excel column width unit in pixels for chart comparison")
-    parser.add_argument("--raw-snps", type=Path, help="Raw genotype XLSX, one tab per sibling")
+    parser.add_argument("--raw-snps", type=Path, help="Legacy optional raw genotype XLSX")
+    parser.add_argument("--dna-dir", type=Path, help="Original VP <name>_raw_dna files; no XLSX conversion")
+    parser.add_argument("--vp-config", type=Path, help="VP Python config for DNA directory, cousin constraints and scanner settings")
+    parser.add_argument("--cousin-constraints", type=Path,
+                        help="JSON object mapping cousin names to a grandparent label or list of alternatives")
+    parser.add_argument("--cousin-min-cm", type=float, default=7.0,
+                        help="Minimum accepted cousin segment length (cM)")
+    parser.add_argument("--cousin-min-snps", type=int, default=200,
+                        help="Minimum accepted cousin segment SNP count")
     parser.add_argument("--snp-map", type=Path, help="Optional CSV override of automatic numeric cores")
     parser.add_argument("--write-snp-map", type=Path, help="Export inferred/overridden cores to CSV")
+    parser.add_argument("--rp-axis", choices=("auto", "snp-rank", "physical"), default="auto",
+                        help="RP alignment axis: auto prefers chromosome-wide SNP rank; "
+                             "physical is for confirmed linear coordinate plots")
     parser.add_argument("--rp-group-bp", type=int, default=400000, help="Endpoint grouping tolerance")
     parser.add_argument("--segment-join-bp", type=int, default=100000, help="Small interruptions joined for mapping only")
     parser.add_argument("--rp-pad-bp", type=int, default=100000, help="Additional uncertain RP padding")
@@ -1835,6 +2331,16 @@ def main(argv=None):
     parser.add_argument("--snp-min-cluster", type=int, default=3,
                         help="Minimum conflicting SNPs in a cluster for an error")
     args = parser.parse_args(argv)
+    if args.raw_snps and args.dna_dir:
+        parser.error("Choose --dna-dir or --raw-snps, not both")
+    if not math.isfinite(args.cousin_min_cm) or args.cousin_min_cm < 0 or args.cousin_min_snps < 1:
+        parser.error("Invalid cousin cM/SNP thresholds")
+    inputs = (args.input, args.raw_snps, args.snp_map, args.vp_config,
+              args.cousin_constraints, args.refine_bherer_map)
+    for output_path in (args.log, args.write_snp_map):
+        if output_path and (any(output_path.resolve() == p.resolve() for p in inputs if p)
+                            or (output_path.exists() and "_raw_dna" in output_path.name.casefold())):
+            parser.error("Report/map output must not overwrite an input file")
     refine = not args.check_only and not args.unphased
     if args.output and not refine:
         parser.error("--output requires phased refinement (not --check-only/--unphased)")
@@ -1847,7 +2353,7 @@ def main(argv=None):
             counter += 1
     if output is not None:
         if any(output.resolve() == p.resolve() for p in
-               (args.input,args.log,args.raw_snps,args.snp_map,args.write_snp_map,args.refine_bherer_map) if p):
+               (*inputs, args.log,args.write_snp_map) if p):
             parser.error("--output must be separate from inputs and reports")
         if output.exists() or output.suffix.lower() != ".xlsx":
             parser.error("--output must be a new .xlsx file")
@@ -1866,17 +2372,26 @@ def main(argv=None):
             any(v is not None and v < 1 for v in (args.rp_row, args.first_sibling_row, args.siblings))):
         parser.error("invalid layout option")
     try:
+        constraints = None
+        if args.cousin_constraints:
+            with args.cousin_constraints.open(encoding="utf-8-sig") as stream:
+                constraints = json.load(stream)
+            if not isinstance(constraints, Mapping):
+                raise ValueError("Cousin constraints JSON must be an object")
         result = check_workbook(
             args.input, name_col=args.name_column, first_col=args.first_segment_column,
             rp_row=args.rp_row, first_sibling_row=args.first_sibling_row,
             siblings=args.siblings, stride=args.stride, check_images=not args.no_images,
             digit_width=args.digit_width, raw_snps=args.raw_snps, snp_map=args.snp_map,
+            dna_dir=args.dna_dir, vp_config=args.vp_config, cousin_constraints=constraints,
+            cousin_min_cm=args.cousin_min_cm, cousin_min_snps=args.cousin_min_snps,
             snp_cluster_bp=args.snp_cluster_bp, snp_min_cluster=args.snp_min_cluster,
             rp_group_bp=args.rp_group_bp, segment_join_bp=args.segment_join_bp,
-            rp_pad_bp=args.rp_pad_bp, phase_assigned=not args.unphased,
+            rp_pad_bp=args.rp_pad_bp, rp_axis=args.rp_axis, phase_assigned=not args.unphased,
             check_tables=not args.no_table_check, refine=refine,
             refinement_transition_mode=args.refine_transition_mode,
-            refinement_bherer_map=args.refine_bherer_map)
+            refinement_bherer_map=args.refine_bherer_map,
+            evaluate_hypotheses=not args.no_hypotheses)
         if refine:
             try:
                 from .workbook_refinement import write_refined_copy
@@ -1887,12 +2402,12 @@ def main(argv=None):
                 "{} provisional blank-cell fills; existing assignments and RP columns unchanged.".format(len(result.refinement_edits))])
         if args.write_snp_map:
             write_snp_map(args.write_snp_map, result.snp_maps)
-        lines = list(result.lines())
+        report_format=args.report_format or ("markdown" if args.log.suffix.lower()==".md" else "text")
+        report=format_check_report(result,report_format)
         exit_code = int(bool(result.errors or (args.strict and result.warnings)))
     except Exception as exc:
-        lines = ["ERROR: {}: {}".format(type(exc).__name__, exc)]
+        report = "ERROR: {}: {}\n".format(type(exc).__name__, exc)
         exit_code = 2
-    report = "\n".join(lines) + "\n"
     try:
         with args.log.open("w", encoding="utf-8", newline="\n") as stream:
             stream.write(report)

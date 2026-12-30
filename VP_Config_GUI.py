@@ -18,6 +18,12 @@ from vp_process_control import stop_process_tree
 from vp_run_log import RunLog
 
 
+class LoggedPopen(subprocess.Popen[str]):
+    """A text-mode run process with its own output log."""
+
+    vp_output_log: RunLog
+
+
 TOOLTIPS = {
     'FILES_PATH': 'Path to folder where the DNA files are stored.',
     'WORKING_DIRECTORY': 'Folder where the .xlsx and .py files will be stored.',
@@ -1453,7 +1459,7 @@ class VPConfigBoaFrame(wx.Frame):
             if runtime_config_path and os.path.exists(runtime_config_path):
                 env['VP_CONFIG_PATH'] = runtime_config_path
             popen_kwargs['env'] = env
-            self._run_process = subprocess.Popen(
+            self._run_process = LoggedPopen(
                   launch_cmd,
                   **popen_kwargs)
             self._run_process.vp_output_log = run_log

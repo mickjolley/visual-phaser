@@ -100,7 +100,7 @@ def test_launch_places_log_beside_workbook_relative_to_engine(tmp_path):
         return SimpleNamespace(poll=lambda: None)
 
     namespace = dict(os=os, glob=glob, __file__=str(ROOT / 'VP_Config_GUI.py'),
-        sys=SimpleNamespace(executable='python'), RunLog=RunLog,
+        sys=SimpleNamespace(executable='python'), RunLog=RunLog, LoggedPopen=popen,
         platform=SimpleNamespace(system=lambda: 'Windows'),
         subprocess=SimpleNamespace(PIPE=-1, STDOUT=-2, Popen=popen),
         threading=SimpleNamespace(Thread=lambda **kwargs: SimpleNamespace(

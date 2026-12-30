@@ -2,7 +2,7 @@
 
 **Technical description and user guide**  
 Companion module: `visual_phasing_checker.py`  
-Revision: provisional workbook refinement, 28 December 2026
+Revision: correction-hypothesis review, 29 December 2026
 Related project: [Visual Phaser — mickjolley/visual-phaser](https://github.com/mickjolley/visual-phaser)
 
 ## 1. Purpose
@@ -11,7 +11,7 @@ Visual Phaser generates Excel workbooks from DNA comparisons between siblings, w
 
 Those edits can leave a workbook visually plausible but internally inconsistent. For example, an RP may name one sibling while the colors of another sibling change at that boundary. A copied cell may display the name of a grandparent but retain the color of a different grandparent. An assigned fully identical region may disagree with the original pairwise chromosome comparison.
 
-`visual_phasing_checker.py` is a standalone, **consistency checker and new-copy refinement tool** intended to be run repeatedly as a visual phasing workbook is developed. It can validate the edited workbook without reopening the original raw DNA files, or optionally test its phase assignments against three siblings' raw genotypes.
+`visual_phasing_checker.py` is a standalone, **consistency checker and new-copy refinement tool** intended to be run repeatedly as a visual phasing workbook is developed. It can validate the edited workbook without reopening the original raw DNA files, or optionally test its phase assignments against 2–6 siblings' raw genotypes.
 
 Its objectives are to:
 
@@ -20,8 +20,8 @@ Its objectives are to:
 - Compare changes between adjacent phase blocks with the recorded RPs.
 - Flag probable missing, mislabeled, extra, or coincident recombination events.
 - Independently compare the assigned phase with the HIR/FIR/NIR information visible in the embedded Visual Phaser graphics, when those graphics can be read and aligned.
-- Optionally check exact three-sibling genotype compatibility and test the order of up to two crossovers in an explicitly mapped RP gap.
-- Produce a human-readable diagnostic report on standard output and in a text log.
+- Optionally check exact complete-locus genotype compatibility and test the order of up to two crossovers in an explicitly mapped RP gap.
+- Produce a human-readable diagnostic report on standard output and in a Markdown report.
 - Make the same results available programmatically for later integration into Visual Phaser.
 
 **The source workbook is never modified.** The default command creates a separate refined copy, applying only conservative blank-cell fills. Existing assignments and RP labels/columns remain unchanged; other findings identify locations requiring review. The programmatic checking API and `--check-only` retain the read-only behavior.
@@ -35,7 +35,7 @@ Its objectives are to:
 3. Run the checker. The new `*_refined.xlsx` copy retains all existing populated
    assignments and RPs, fills supported blanks in white font, and logs competing
    assignments, candidate RP problems, and ambiguities.
-4. Inspect the log, especially `REFINE_HIGH_REVIEW` findings, and independently
+4. Inspect the Markdown report, especially `REFINE_HIGH_REVIEW` findings, and independently
    confirm or correct disputed assignments/RPs in the **copy**. Re-run the checker
    as additional evidence becomes available. Keep the original as a baseline.
 
@@ -85,7 +85,7 @@ unlabelled VP placeholder fills are allowed). Palette colors are inferred from
 labelled cells; the default unlabelled placeholders cannot outvote them.
 The original cell style is retained except for its inferred fill and white font.
 No per-cousin evidence is independently counted in addition to the user's
-assignment unless separately supplied in a future structured constraint format.
+assignment unless separately supplied using the optional structured constraint format described below.
 
 Findings include:
 - `REFINE_FILL`: applied provisional assignment in the copy.
@@ -109,6 +109,187 @@ coordinates, and a general expanded-grid decoder would be subsequent refinements
 
 
 ---
+
+
+### 1.3 Correction-hypothesis evaluator (review only)
+
+The workbook produced by **main** or **clean_dev_rjs**, including its saved
+B:F sibling MATCH and FIR tables, remains the primary input. The new module
+does not rerun Visual Phaser, require new relatives, or use a missing cousin
+match as negative evidence. The workbook may be partially assigned or entirely
+unassigned. Original genotypes and configured cousin constraints are optional
+supplementary evidence. A run with just an XLSX uses the saved tables and the
+existing RP-to-coordinate mapping machinery. Graphics warnings can select a
+block for review, but the graphics are not scored again as independent DNA.
+
+```cmd
+python tools/visual_phasing_checker.py --input "C:\temp\Visual-phaser\siblings 6.xlsx"
+python tools/visual_phasing_checker.py --input "siblings 6.xlsx" --check-only --report check_result.md
+python tools/visual_phasing_checker.py --input "siblings 6.xlsx" --vp-config VP_configV1.py --report check_with_raw.md
+python tools/visual_phasing_checker.py --input "new_unassigned.xlsx" --unphased
+```
+
+Default: a new workbook with only the existing conservative blank fills, plus
+`check_result.md` (also printed to stdout). Review-only mode never writes an
+XLSX. The correction search itself never authorizes edits, in either mode.
+`--no-hypotheses` skips local search; the original checks and fill planner
+remain available. Existing `--log check_result.log` selects the text formatter.
+
+#### Search methodology
+
+Each mapped block with a conflict or incomplete assignments is independently
+reviewed, with fully assigned, mapped immediately adjacent blocks held as
+context (ignored or incomplete adjacent boundaries are not constrained).
+For N full siblings there are 4^N named phase states (two choices for each
+maternal and paternal track). With no reliable palette, the reviewer uses
+arbitrary maternal/paternal A/B states; their complements are equivalent
+and it does not invent named grandparents.
+
+All hypotheses use the same interval grid within the block. Candidate cuts
+come from accepted numeric segment endpoints, informative cousin intervals
+if available, raw SNP incompatibility clusters and raw one-flip/returning-flip
+fits against the assigned state if complete. These are possible locations,
+not observed RPs. The raw proposer requires at least three improving calls
+per proposed switch and at least three markers per fit interval; the evaluator
+combines those locations with the numeric evidence. A maximum of 32 interior
+cuts is retained, prioritizing raw fitted cuts and clusters. Omitted cuts are
+reported and no robust localization is claimed when capped.
+
+| Family | Meaning |
+|---|---|
+| H0 | Retain current labels and find the best constant completion of blanks. |
+| H1 | Change exactly one known track across the mapped core. |
+| H2 | Change two or more known tracks across the mapped core. |
+| H6 | Allow exactly one internal track switch, and choose the best states around it. |
+| H7 | Allow exactly two internal track switches (two tracks, or one track switching and returning). May coincide at one grid boundary. |
+| H3 | Review removal of an existing RP when the proposed path has no switch at that edge. |
+| H4 | Review relocation when a removed edge attribution instead appears at a proposed internal cut. |
+| H5 | Review attribution of an existing edge if the proposed switching sibling set differs. |
+
+H3–H5 are derived annotations on the optimized paths, not independently
+optimized families. Internal search is exact **on the retained grid**, for
+2–6 siblings and at most two internal track flips. It uses a sparse dynamic
+program enumerating zero, one, or two bit flips, rather than a dense
+state-by-state transition matrix. The broader existing 2–5 sibling named
+refinement remains separate. The new review is local, not a chromosome-wide
+joint correction: adjacent fixed assignments can themselves be wrong; execute
+a new review after manually changing the workbook. SNPs in the gaps between
+mapped cores are checked by the original gap checker, not rescored by this
+local evaluator. More than two internal crossovers, missing candidate cuts,
+or improperly mapped positions may require manual analysis.
+
+#### Comparing evidence
+
+For each atom (interval between proposed cut locations), count sibling
+sharing from the inferred two parental tracks. Integrate the saved numeric
+coverage: FIR is positive evidence for sharing both copies; MATCH for at
+least one. When a FIR table is present with no local FIR, excess FIR is
+only weakly penalized. An absent reported match is a very weak penalty
+only when a MATCH table exists. Missing tables are unknown, not NIR. Raw
+SNP counts are the minimum number of incompatible diploid calls given
+any assignment of alleles to four ancestral homologs; they do not identify
+which sibling's call is wrong. A positive known relative can add absolute
+or shared-parental-side constraints over only its recorded interval.
+No cousin evidence is required.
+
+The heuristic score is the sum of the separate components (lower is better):
+
+- Per 0.75 Mb: positive FIR contradiction 4, positive MATCH contradiction 0.5,
+  excess FIR with reported little FIR 0.5, absence of reported MATCH 0.05.
+  A positive table classification uses at least 85% coverage of the atom.
+- 0.4 per minimum incompatible raw genotype call.
+- Absolute known-cousin contradiction 4 and shared-side contradiction 2,
+  scaled by fraction of core; duplicate constraints at the same interval
+  are not repeated votes.
+- Change from an explicitly black-font assignment: 8; provisional: 2,
+  scaled by fraction of core. Black-font changes always require review.
+- Crossover costs from the selected Bhérer transition prior (fixed 1 if
+  selected or outside map coverage), plus 0.25 per differing RP label
+  sibling at a valid existing labelled boundary.
+
+The sensitivity policy uses fixed transition costs, provisional anchor
+weight 0.5, half relative-cousin weight, no absent MATCH penalty and no
+RP label preference. Black-font and positive evidence costs remain.
+The same candidate path is rescored and compared to the best sensitivity
+cost in each family. A useful candidate should improve actual observations,
+not merely the RP preference or a missing match. Gain is not a probability:
+longer cores and denser SNP coverage can produce larger scores. Repeated
+markers and overlapping comparisons are correlated.
+
+#### Markdown report and API
+
+The report begins with an **action-oriented summary** rather than requiring
+the reader to search all detailed hypotheses:
+
+1. Priority investigations: a proposed path removes at least 10 minimum
+   incompatible raw calls and at least half of the unchanged path's calls,
+   or reduces positive FIR/MATCH conflicts without worsening another direct
+   evidence count. It must improve an observed evidence count and gain at
+   least 0.25 in the primary objective. Larger raw-call reductions appear first,
+   **even if the coordinate map still requires verification**.
+2. Other correction/RP proposals: paths with smaller observed improvements,
+   including tentative internal switches and existing RP label changes.
+3. Unresolved evidence: the first 12 blocks with substantial residual conflicts
+   or RP-label problems for which no actionable lower-cost path was selected.
+   Remaining blocks are available below.
+
+Each proposed action lists the cell, sibling, parental track, old and proposed
+grandparent, partial interval if necessary, candidate internal RP coordinates,
+existing boundary label changes, direct evidence before/after, and cautions.
+Black-font, mapping, incomplete search, and new positive evidence conflicts
+are reported concurrently rather than hidden behind one priority label.
+If another already-evaluated family improves a direct observation further,
+or is within 0.25 cost units of the preferred path while improving the original
+evidence, one competing representative is also displayed. This compares
+family champions only, not the complete Pareto frontier.
+
+The thresholds are transparent **report triage heuristics**, not calibrated
+probabilities or statistical significance thresholds. Scoring, candidate
+search, and conservative fill eligibility are unchanged. All reviewed
+blocks and original detailed findings follow in numerical chromosome order
+(Chr1, Chr2, ..., Chr22), preserving the full report. Each interval shows:
+
+- Scores, separate observed conflict counts, sensitivity score and tie count.
+- Concrete assignments by sibling and maternal/paternal track, with cell
+  addresses and genomic intervals; affected numeric pairwise observations.
+- Candidate internal RPs, nearby marker brackets, and existing RP labels
+  that the candidate would remove, move or reattribute.
+- High-confidence anchor warnings and representative tied assignment paths
+  (up to three, with total tie count capped at one billion).
+- Full original checker findings and coverage, including input/mapping notes.
+
+A favorable score does not establish biological certainty. Tied solutions,
+unknown labels, sensitivity disagreement, no informative evidence and
+provisional mapping remain explicit. The report does not prescribe changing
+a high-confidence anchor or applying a speculative crossover.
+
+For future Visual Phaser integration, call the checker after creating the
+workbook, or directly call the modular evaluator with the already parsed
+layout, maps, tables, optional markers and states:
+
+```python
+from tools.visual_phasing_checker import check_workbook, write_check_report
+
+result = check_workbook(
+    output_workbook_path,
+    evaluate_hypotheses=True,
+    refine=False,     # analysis only
+)
+write_check_report(result, log="check_result.md")
+for review in result.correction_reviews:
+    for hypothesis in review.hypotheses:
+        print(review.sheet, review.column, hypothesis.family,
+              hypothesis.metrics.cost)
+```
+
+`CorrectionHypothesisEvaluator.evaluate(core, reasons)` returns a structured
+`CorrectionReview` with immutable `CorrectionHypothesis` and
+`HypothesisMetrics` records. `evaluate_correction_hypotheses(...)` handles
+block selection and appends them to `CheckResult.correction_reviews`.
+The Markdown formatter consumes only that result, without reopening the
+workbook. Existing programmatic callers can leave `evaluate_hypotheses`
+unset (it follows `refine`), or explicitly enable it on a read-only run.
+
 
 ## 2. Installation and quick start
 
@@ -139,10 +320,10 @@ python visual_phasing_checker.py --input "siblings 6.xlsx"
 A report is printed to the console and written to:
 
 ```text
-check_result.log
+check_result.md
 ```
 
-The log is created in the current working directory, not necessarily the directory containing the workbook. It is replaced on each run unless a different log filename is supplied.
+The report is created in the current working directory, not necessarily the directory containing the workbook. It is replaced on each run unless a different report filename is supplied. Legacy plain text remains available via `--log check_result.log`.
 
 ### Check cells and recombination assignments only
 
@@ -548,9 +729,204 @@ Openpyxl/Pillow raster support and Visual Phaser's drawing format may vary. The 
 
 The checker can now use three original genotype exports instead of relying solely on worksheet colors and rendered HIR/FIR/NIR bars. This is an **additional read-only layer**; all existing worksheet checks and exit codes remain in force. Numeric sibling-pair tables are now read by default, with or without raw genotypes. Raw checking is enabled with `--raw-snps` alone; `--snp-map` is an optional per-chromosome override. Pillow is unnecessary if `--no-images` is used.
 
-### Input: three-sibling genotype workbook
+### Known cousin relationships and original DNA files
 
-Use a single XLSX file (such as `drt.xlsx`) with exactly one appropriately named tab for each of the three siblings in the phase workbook. Tab order is irrelevant; names are matched case-insensitively. Additional unrelated tabs are ignored. The first row of each sibling's tab contains the following fields:
+The checker can use the existing Visual Phaser sibling/cousin numeric MATCH/FIR
+tables directly. **No per-chromosome raw SNP XLSX is required.** Cousin
+evidence does not alter the sibling-only RP endpoint groups or marker rank.
+
+Supply a JSON file (e.g. `cousin_constraints.json`) with the exact VP individual
+names, mapped to one known grandparent or a list of permitted grandparents.
+The grandparent names must match the workbook's four color labels (case and
+trailing parenthetical annotations are ignored). Example:
+
+```json
+{
+  "Wendy": ["Koran", "Schumacher"],
+  "Sue": ["Koran", "Schumacher"],
+  "LS": "Schumacher"
+}
+```
+
+These example connections are illustrative and must be confirmed by the user.
+A list means **one of** the grandparents: a first cousin descending from the
+same paternal grandparents cannot distinguish those grandparents from the
+relationship alone. A known second cousin on only the Schumacher line supplies
+a single-grandparent hypothesis. This assumes the declared connection is the
+relevant shared ancestral line; alternate relatedness remains a limitation.
+
+For a workbook containing the cousin tables already generated by VP:
+
+```cmd
+python tools/visual_phasing_checker.py --input "siblings 6.xlsx" --cousin-constraints cousin_constraints.json
+```
+
+For the original DNA files already used by VP (e.g. `Ray_raw_dna.txt`), use:
+
+```cmd
+python tools/visual_phasing_checker.py --input "siblings 6.xlsx" --dna-dir "C:\DNA" --cousin-constraints cousin_constraints.json
+```
+
+Alternatively, use `--vp-config VP_configV1.py` to read VP's configured
+`FILES_PATH`, matcher thresholds and optional `COUSIN_CONSTRAINTS` dictionary.
+An explicitly supplied JSON relationship map overrides the configuration.
+The original files are loaded using VP's existing agnostic loader. They must
+be in the same GRCh37 coordinate system as the workbook and the genetic map.
+Raw complete-locus SNP consistency supports 2–6 siblings (all must have a call at the same rsID and coordinate).
+
+**Evidence policy:**
+
+- Recognize B:F numeric tables titled `Sibling-Cousin` (or reverse order),
+  including `FIR Table` and `HIR Table`, only for explicitly declared cousins.
+  Unknown cousin tables do not enter sibling pairing or RP alignment.
+- Prefer existing saved comparisons. If a pair is missing and both original
+  genotypes are available, run VP's existing `apply_conditions_vectorized`,
+  optional `repair_files_optimized` and `scan_genomes_optimized` functions
+  using VP's configured map and settings, with observed-only no-call handling.
+  There is no new IBD detection algorithm. Raw cousin arrays are joined
+  pairwise, never intersected with the sibling-only marker array.
+- Screen both saved and newly detected segments at >=7 cM and >=200 SNPs
+  by default (configurable with `--cousin-min-cm` and `--cousin-min-snps`).
+  The new scans also retain whichever configured VP HIR cutoff is stricter,
+  and VP's scanner uses strict greater-than thresholds. These defaults are
+  conservative heuristics separate from any 1-cM sibling thresholds, not
+  guarantees that every accepted segment represents the declared ancestor.
+- Merge overlapping or adjacent accepted MATCH/FIR segments of the **same**
+  sibling/cousin pair without counting overlapping bp twice. Retain the
+  inclusive GRCh37 start/end of each positive overlap with a mapped core.
+  The old 85% threshold is now a reporting distinction only, not a requirement
+  for evidence admission. Coverage from 15% to below 85% is still logged as
+  `COUSIN_PARTIAL_CORE`; smaller overlaps also enter the model at their actual
+  coordinates. Match endpoints are not themselves recombination points.
+
+#### Three kinds of cousin evidence
+
+1. **Absolute grandparent evidence:** an accepted match to a known descendant
+   of one grandparent's ancestral line supports that named color. A set of
+   alternative grandparents is an OR constraint. This uses the existing VP
+   segment call, not a new IBD detector.
+2. **Relative inheritance evidence:** if two siblings have accepted matches
+   to the **same** cousin with overlapping coordinates and the declared
+   connections are confined to the same parental side, favor the two siblings
+   inheriting the same grandparent on that side **only within the
+   intersection**. This is conditional on a common related homolog, not
+   confirmed triangulation. An overlap involving all four grandparents or
+   both parental sides supplies no such same-side constraint. If both
+   absolute declarations already identify the same GP, do not add another
+   relative vote. Set `relative: false` for a multiply related cousin or
+   where this assumption is inappropriate. Absent or non-overlapping matches
+   are not contrary evidence.
+3. **Interval-specific evidence:** known segment-level grandparent information
+   may narrow the global relationship alternatives on one chromosome,
+   optionally for just one sibling. The override is used **only where a
+   screened MATCH/FIR segment actually covers it**. It cannot manufacture an
+   IBD match.
+
+The legacy string/list format still works. A structured mapping may also
+contain `grandparents`, `relative` (default true), and `intervals`:
+
+```python
+COUSIN_CONSTRAINTS = {
+    "LS": "Schumacher",
+    "Wendy": ["Koran", "Schumacher"],
+    "Sue": ["Koran", "Schumacher"],
+    "Lynz": {
+        "grandparents": ["Whalen", "Billson", "Koran", "Schumacher"],
+        "relative": True,
+        # EXAMPLE ONLY: replace with an independently supported GP interval.
+        "intervals": [
+            {
+                "chromosome": 19,
+                "start_bp": 50000000,
+                "end_bp": 51000000,
+                "grandparents": "Schumacher",
+                "sibling": "Ray",
+            },
+        ],
+    },
+}
+```
+
+Remove the optional `sibling` field if the override is established to apply
+to all sibling comparisons with that relative. Intervals use inclusive bp
+coordinates, not Mb or cM. Overlapping applicable overrides are rejected, and
+their grandparent labels must be a subset of the global allowed set. For JSON,
+use `true` / `false` instead of Python's `True` / `False`. A niece can inherit
+from any of the four sibling grandparents, so a plain paternal GP-couple
+assignment for Lynz would be too restrictive unless supported for a particular
+segment. The coordinates in this example do not assert a real Lynz assignment.
+
+#### Interval decoder and score policy
+
+The decoder subdivides original mapped cores at informative absolute-match,
+override and relative-overlap boundaries **in memory only**. It reuses the
+existing named-grandparent states, pairwise table and raw SNP emission
+functions, and the chromosome-wide transition model. Uninformative four-GP
+or GP-couple absolute matches do not introduce unnecessary subdivisions.
+The original column mapping, row 9 RP labels and embedded images/graphics are
+not changed.
+
+For each inference interval, let `f` be its inclusive bp length divided by
+the original core's inclusive bp length:
+
+- Absolute violation: add `4.0 * f` if none of the allowed GP colors is
+  inherited by the matching sibling, once per distinct sibling/allowed-set.
+- Relative violation: add `2.0 * f` if the two siblings inherit different
+  colors on the specified side, once per distinct pair/side. The sensitivity
+  model halves this penalty to `1.0 * f`. Related cousins and duplicate
+  calls must not multiply identical constraints.
+- Prorate workbook-assignment penalties by the same fraction, so splitting a
+  column does not multiply its original confidence. Score raw observations
+  only in the interval that contains them; evaluate numeric sibling IBD
+  coverage locally. The other sibling-table and raw-SNP score policies
+  are unchanged.
+- The Bhérer transition model integrates genetic distance between adjacent
+  internal-interval midpoints as an approximate window (fixed penalty in the
+  sensitivity run). At original RP windows the existing map and workbook
+  label behavior is retained. No RP label penalty is invented inside a core.
+
+These are conservative heuristic scores, not calibrated likelihoods or
+independent probabilities. The score fraction measures spatial coverage, not
+the confidence that the original IBD call is correct. Named assignments
+must survive both decoding policies by the usual 0.25 score margin in
+**every** inference interval in a workbook cell, and have independent local
+support in each interval. Relative-only evidence cannot by itself authorize
+a fill. If phases differ within a core, never fill the whole cell.
+
+New log diagnostics:
+
+- `COUSIN_RELATIVE_MISMATCH`: same-cousin overlapping positive evidence
+  suggests equal parental colors but the workbook shows different colors.
+  Informational, not proof of an error.
+- `REFINE_COUSIN_RP_CANDIDATE`: adjacent internal intervals favor different
+  named grandparents in both decoders with adequate margin and relevant
+  cousin evidence. The endpoint neighborhood is a candidate for investigation,
+  not a located crossover. No RP is inserted.
+- `REFINE_INTERVAL_REVIEW`: a populated workbook cell has competing
+  subinterval assignments; retain the cell.
+- The log lists accepted intervals, their GP alternatives and relative overlap
+  coordinates. The old positive-core summary still means >=85% aggregate
+  coverage; partial interval cores are listed separately. The 85% threshold
+  no longer suppresses their contribution to inference.
+
+- A missing or absent cousin match never imposes a negative assignment.
+  A mismatch with existing colors is `COUSIN_ASSIGNMENT_MISMATCH`. High-confidence
+  black-font assignments are never overwritten; contradictory positive and
+  high-confidence evidence blocks automatic fills in that core.
+- Named-state refinement still requires a reliable mapped core, a unique
+  solution across sensitivity runs, no independent conflicts and a valid
+  local color donor. The checker does not insert or delete RP columns.
+
+The original DNA files are optional where the workbook already contains the
+needed comparisons. However, old main-branch workbooks without exact RP
+coordinate metadata may still require original sibling SNP positions (through
+`--dna-dir`, `--vp-config`, or `raw_genotypes`) or a reviewed explicit
+coordinate map to align non-linear columns reliably. Physical fallback
+remains provisional; automatic fills are disabled on ambiguous mappings.
+
+### Input: sibling genotype workbook (optional legacy format)
+
+Use a single XLSX file (such as `drt.xlsx`) with exactly one appropriately named tab for each sibling (2–6) in the phase workbook. Tab order is irrelevant; names are matched case-insensitively. Additional unrelated tabs are ignored. The first row of each sibling's tab contains the following fields:
 
 | rsid | chromosome | position | result |
 |---|---:|---:|---|
@@ -558,7 +934,7 @@ Use a single XLSX file (such as `drt.xlsx`) with exactly one appropriately named
 
 The chromosome must be an autosome, the position a positive integer in base pairs, and the call an unordered diploid A/C/G/T genotype. The reader also accepts common header aliases (`chr`, `chrom`, `bp`, `position_bp`, `genotype`, `call`, `snp`, `rs_id`). Calls such as CT and TC are equivalent; slash-/pipe-separated calls are accepted and treated as unphased. Unknown, missing, indel and non-diploid calls are excluded from this version.
 
-SNPs are joined by chromosome, physical position **and rsID**. Identical duplicate records are collapsed; conflicting duplicate calls are excluded. The report distinguishes positions not common to all three inputs, missing or invalid calls, and multiallelic sites. Only complete biallelic or monomorphic SNP triplets contribute to the score. All raw genotypes and mapping coordinates must refer to the **same genome assembly** (for instance GRCh37/Build 37); the checker does not perform liftover, strand correction or build detection.
+SNPs are joined by chromosome, physical position **and rsID**. Identical duplicate records are collapsed; conflicting duplicate calls are excluded. The report distinguishes positions not common to all sibling inputs, missing or invalid calls, and multiallelic sites. Only complete biallelic or monomorphic SNP loci contribute to the score. All raw genotypes and mapping coordinates must refer to the **same genome assembly** (for instance GRCh37/Build 37); the checker does not perform liftover, strand correction or build detection.
 
 ### Default input: sibling MATCH and FIR tables in columns B:F
 
@@ -569,11 +945,13 @@ The original RP generator uses plotted changes on a common SNP/pixel axis, so th
 1. Read and validate the named B:F tables. Retain physical endpoints, count and cM, with missing numeric tables marked unknown.
 2. Merge overlapping segments of the same pair/type. For *initial endpoint discovery only*, also join interruptions up to 100,000 bp by default. The numeric comparison uses the original unbridged intervals.
 3. Collect internal start/end positions, excluding the overall observed segment-span endpoints. Group neighboring changes from different sibling pairs within 400,000 bp by default; do not collapse separate endpoints from the same pair. If this gives fewer candidates than the displayed RP count, try the individual endpoint positions instead.
-4. Align an ordered subset of groups to the existing phase-column boundaries. When there is exactly one group per boundary, use the order. For a superset, dynamic programming minimizes differences in relative column widths with soft RP-name and multi-pair evidence preferences. The assignment colors and raw genotypes do not enter this selection.
-5. Enclose all near-optimal alignments (within 0.008 of the heuristic alignment score); add up to 100,000 bp padding on either side of the candidate windows. Reduce padding when adjacent windows are close. The regions between uncertain windows are **provisional cores**. If windows overlap, omit the affected core and do not optimize across its missing column. Never invent a position when there are too few endpoints. Mapping is restricted to the observed numeric segment span, not extended to nominal telomeres.
+4. Align an ordered subset of groups to the existing phase-column boundaries. Main-branch Visual Phaser's default non-linear chromosome plots bin SNP indices into pixels and size phase columns from those pixels, not physical bp. When chromosome-spanning common raw SNP positions are available, normalize each endpoint's cumulative SNP rank over the observed numeric segment span and compare it with cumulative Excel display-pixel width. For a superset, dynamic programming minimizes differences between these fractions with soft RP-name and multi-pair evidence preferences. When there is exactly one group per boundary, use the order and still measure the residual. Neither assignment colors nor genotype compatibility scores enter the selection. If rank alignment has a residual above 1%, retry progressively finer endpoint grouping and retain improvements, to avoid grouping separate RPs across narrow blocks.
+5. Enclose all near-optimal alignments (within 0.008 of the heuristic alignment score); add up to 100,000 bp padding on either side of the candidate windows. When adjacent windows are close, cap padding on each facing edge at about one fifth of the intervening gap, preserving the narrow block’s interior. The regions between uncertain windows are **provisional cores**. If windows overlap, omit the affected core and do not optimize across its missing column. Never invent a position when there are too few endpoints. Mapping is restricted to the observed numeric segment span, not extended to nominal telomeres.
 6. Compare each assigned pair's implied IBD state with the fraction of the mapped core covered by the original MATCH/FIR tables. At least 85% FIR is compared to FIR; at least 85% MATCH with a named FIR table and at most 15% FIR is compared to reported HIR; with no named FIR table, require at least HIR only. At most 15% accepted MATCH and FIR with a named MATCH table is compared to no accepted segment. Other mixtures are not scored as definitive states. All discrepancies are **advisory warnings**, not proof of erroneous genotypes or assignments.
 
-The group and pad distances are configurable heuristics, not genetic distance thresholds or statistical confidence intervals. Column width represents plotted SNPs/pixels, not necessarily a linear physical distance; the mapper reports relative-width residuals, widened windows and missing cores. Review maps before relying on a raw conflict to adjudicate phase. Manual/authoritative coordinates can supersede them. The table checks are not independent of the raster bars or original raw SNPs from which VP derived them.
+The default `--rp-axis auto` uses a chromosome-wide raw SNP-rank proxy, not the exact original pairwise plotted arrays. The raw file must cover the numeric span (within the greater of 100 kb or 1% of the span at each end), with sufficient complete common calls; a small local excerpt such as the Chr19 RP region must not be stretched across the entire chromosome. If no adequate rank axis is available, the mapper explicitly reports a **physical fallback**. When selecting among surplus endpoints in this fallback, automatic assignment fills are disabled because physical fractions can select the wrong group, even at a small residual. Use `--rp-axis snp-rank` to require rank alignment, or `--rp-axis physical` only for a workbook known to have been generated in linear chromosome mode. An explicit per-chromosome `--snp-map` overrides either method.
+
+The group and pad distances are configurable heuristics, not genetic distance thresholds or statistical confidence intervals. The mapper reports the axis, relative-width residuals, widened windows and missing cores. Rank residuals above 2% (physical residuals above 20%) require review and block automatic assignment fills. Small residuals are not proof of correct physical coordinates. Review maps before relying on a raw conflict to adjudicate phase. Manual/authoritative coordinates can supersede them. The table checks are not independent of the raster bars or original raw SNPs from which VP derived them.
 
 Typical command, with no coordinate CSV required:
 
@@ -680,7 +1058,7 @@ Eight SNPs with identically homozygous Diane and Ray, but heterozygous Tom, esta
 
 With the new automatic numeric map and the same temporary phase assignments, Chr19 independently produced nine ordered endpoint groups for its nine displayed RPs, mapping all ten columns H:Q. The broader automatic O/P gap included 140 complete SNPs versus 65 in the manual map; the direct and Tom-first alternatives still required eight call changes, the Ray-first order required zero, with eight intermediate-only SNPs. All 4,473 complete triplets were scored and the same isolated rs7248691 remained. Across the 22 autosomes of the supplied workbook, the automatic procedure produced 254 provisional cores; three columns across Chr3 and Chr5 lacked stable cores and were omitted. Several other chromosomes had less certain alignments, so these are not verified physical maps.
 
-Regression tests are included in `test_visual_phasing_checker.py`, including exhaustive comparison of the linear breakpoint fitter against small brute-force cases, same-position records, missing calls, duplicate records, invalid coordinate maps, and a synthetic end-to-end XLSX test:
+Regression tests are included in `test_visual_phasing_checker.py`, including exhaustive comparison of the linear breakpoint fitter against small brute-force cases, same-position records, missing calls, duplicate records, invalid coordinate maps, nonuniform SNP-density alignment, partial-coverage rejection, preservation of narrow blocks, and synthetic end-to-end XLSX tests:
 
 ```cmd
 python -m unittest -v test_visual_phasing_checker.py
@@ -696,7 +1074,9 @@ The normal checker remains independent of raw genotype files. The source is Pyth
 | Option | Default | Purpose |
 |---|---|---|
 | `--input PATH` | Required | Path of the XLSX workbook. |
-| `--log PATH` | `check_result.log` | UTF-8 diagnostic log; overwritten on each run. |
+| `--report PATH` / `--log PATH` | `check_result.md` | UTF-8 Markdown report; .log/.txt select legacy text. Overwritten on each run. |
+| `--report-format markdown/text` | inferred from suffix | Override report formatting. |
+| `--no-hypotheses` | off | Skip local correction-hypothesis evaluation; retain ordinary checks and existing refinement. |
 | `--no-images` | Off | Disable the graphic-based layer. |
 | `--strict` | Off | Return a failure status on warnings as well as errors. |
 | `--name-column COL` | Auto | Sibling name column, as an Excel letter or 1-based column number. |
@@ -705,11 +1085,17 @@ The normal checker remains independent of raw genotype files. The source is Pyth
 | `--first-sibling-row ROW` | Auto | First sibling's maternal assignment row. |
 | `--siblings N` | Auto | Expected number of siblings (at least two are needed for discovery). |
 | `--stride N` | 3 | Number of rows per sibling, including the two haplotype rows. Must be at least 2. |
-| `--digit-width FLOAT` | 7.0 | Approximate display pixels per Excel column-width unit, used for graphic alignment. |
-| `--raw-snps PATH` | Off | XLSX with one raw genotype tab per sibling (three siblings). Automatically maps from B:F. |
+| `--digit-width FLOAT` | 7.0 | Approximate display pixels per Excel column-width unit, used for graphic and RP alignment. |
+| `--raw-snps PATH` | Off | Optional legacy XLSX format; use original VP files or in-memory genotype data instead. |
+| `--dna-dir PATH` | Off | Directory of original VP DNA files; invokes the existing VP DNA loader. |
+| `--vp-config PATH` | Off | VP config for original DNA directory, cousin relationships and scanner settings. |
+| `--cousin-constraints PATH` | Off | JSON mapping cousin names to a GP label or list of alternatives. Overrides config. |
+| `--cousin-min-cm FLOAT` | 7.0 | Minimum cousin segment length; newly detected segments also respect stricter configured VP thresholds. |
+| `--cousin-min-snps N` | 200 | Minimum SNP count for accepted cousin evidence. |
 | `--snp-map PATH` | Off | Optional CSV override of automatically mapped chromosomes (inclusive cores). |
 | `--write-snp-map PATH` | Off | Export derived and overridden core intervals for inspection/editing. |
-| `--rp-group-bp N` | 400000 | Maximum endpoint grouping span (physical bp). |
+| `--rp-axis {auto,snp-rank,physical}` | auto | Prefer a chromosome-wide raw SNP-rank axis; require it or explicitly select a confirmed linear plot. |
+| `--rp-group-bp N` | 400000 | Initial maximum endpoint grouping span (physical bp); may decrease during rank alignment. |
 | `--segment-join-bp N` | 100000 | Small same-pair/type segment gaps joined for endpoint discovery only. |
 | `--rp-pad-bp N` | 100000 | Extra uncertainty padding around candidate RP windows. |
 | `--unphased` | Off | Fresh generator workbook: no assigned grandparent labels assumed. |
@@ -883,7 +1269,7 @@ There is no requirement to run a separate process or create an intermediate CSV/
 
 | API | Purpose |
 |---|---|
-| `read_pairwise_segments(ws, names)` | Parse one sheet's B:F sibling tables into typed segments. |
+| `read_pairwise_segments(ws, names, pairs=None)` | Parse one sheet's B:F sibling tables or explicit requested pairs into typed segments. |
 | `make_table_snp_map(ws, layout, end, tables=None, ...)` | Align table endpoints and return provisional cores, RP windows and diagnostic notes. |
 | `build_raw_snp_triplets(records_by_name, names, chromosomes)` | Join the existing genotype cache into complete raw triplets. |
 | `check_open_workbook(wb, **options)` | Core read/validate API on a caller-owned openpyxl workbook. |
@@ -910,7 +1296,7 @@ result = check_open_workbook(
     raw_genotypes=worker_dna_cache if len(SIBLINGS) == 3 else None,
     check_images=False,
 )
-write_check_report(result, log="check_result.log", stream=sys.stdout)
+write_check_report(result, log="check_result.md", stream=sys.stdout)
 
 # Preserve the generator's original final save/cleanup.
 wb.save(xlname)
@@ -919,7 +1305,7 @@ delete_images(wdir)
 
 Do not duplicate the existing save or cleanup calls. Decide explicitly whether checker failures should prevent export; the recommended first integration treats findings as diagnostics so the original workbook can still be reviewed. If needed, catch input/processing exceptions around the checker call, report them, and proceed with the normal save. The checker itself never exits the calling process.
 
-The **unassigned** mode is necessary for freshly generated worksheets with two placeholder colors in the tracks. Numeric endpoint mapping still operates; if raw genotypes are supplied for three siblings, each SNP within the trimmed interior of one or more accepted segments is checked for feasibility among the 16 relative grandparent-sharing patterns of three full siblings. FIR constrains the corresponding pair to share both homologs; MATCH constrains it to share at least one. No accepted segment is *not* a constraint, nor is absence of FIR. The minimum incompatible calls are calculated per SNP; this preliminary test does not infer a continuous phase, name grandparents, or locate a particular faulty call. Clusters are reported as reviewable inconsistency findings. The test uses segment interiors trimmed by `rp_pad_bp` at both ends and does not need exact RP coordinates. When the workbook has manually assigned four-grandparent colors, use `phase_assigned=True` (the default) to check labels, boundaries, table coverage and assigned-core / crossover-gap genotypes.
+The **unassigned** mode is necessary for freshly generated worksheets with two placeholder colors in the tracks. Numeric endpoint mapping still operates; if raw genotypes are supplied for 2–6 siblings, each SNP within the trimmed interior of one or more accepted segments is checked for feasibility among the 4^(N−1) relative grandparent-sharing patterns (16 for three full siblings). FIR constrains the corresponding pair to share both homologs; MATCH constrains it to share at least one. No accepted segment is *not* a constraint, nor is absence of FIR. The minimum incompatible calls are calculated per SNP; this preliminary test does not infer a continuous phase, name grandparents, or locate a particular faulty call. Clusters are reported as reviewable inconsistency findings. The test uses segment interiors trimmed by `rp_pad_bp` at both ends and does not need exact RP coordinates. When the workbook has manually assigned four-grandparent colors, use `phase_assigned=True` (the default) to check labels, boundaries, table coverage and assigned-core / crossover-gap genotypes.
 
 If integrating after saving instead, use the original file wrapper:
 
@@ -936,7 +1322,7 @@ result = check_workbook(
 write_check_report(result, stream=sys.stdout)
 ```
 
-The raw inputs are mutually exclusive: `raw_snps` is a genotype XLSX path, or `raw_genotypes` is a mapping of sibling names to VP DataFrames or iterables of four-tuples `(rsid, chromosome, position, call)`. No pandas import is necessary in the checker. It uses strict rsID AND bp agreement; all coordinates must have the same genome build. The raw-triplet check is limited to exactly three siblings; other sibling counts can still use layout, numeric and assigned-phase checks.
+The raw inputs are mutually exclusive: `raw_snps` is the legacy genotype XLSX path, `dna_dir` loads original VP raw DNA files, or `raw_genotypes` is a mapping of sibling and optional cousin names to VP DataFrames or iterables of four-tuples `(rsid, chromosome, position, call)`. Workbook-table-only checks do not import pandas; input loading and new cousin scans use the existing VP engine (NumPy/pandas). It uses strict rsID AND bp agreement; all coordinates must have the same genome build. Complete-locus raw checks support 2–6 siblings; larger sibling groups can still use layout, numeric and assigned-phase checks.
 
 For a future generator able to retain the *actual* physical RP coordinate bounds from its native common SNP axis before converting to pixels, supply an exact map directly, not a CSV roundtrip:
 
@@ -948,9 +1334,43 @@ exact_cores = {19: [SNPCore(19, 15, 49300605, 51320580),
 result = check_open_workbook(wb, snp_map=exact_cores)
 ```
 
-This overrides only chromosome 19. The column index is one-based; the example assumes the original unsplit O/P columns. Exact native coordinates would remove the need for width-based heuristic alignment on those chromosomes. The current implementation does not modify the Visual Phaser source or its RP generator.
+This overrides only chromosome 19. The column index is one-based; the example assumes the original unsplit O/P columns. Exact native coordinates would remove the need for width-based heuristic alignment on those chromosomes. The current implementation does not modify the Visual Phaser source or its RP generator. The raw common-marker axis can be supplied through `raw_snps` or `raw_genotypes`, and the alignment mode through `rp_axis="auto"`; use `rp_axis="physical"` for explicitly linear plots.
 
 For all API layout overrides use numeric one-based column indices. Other keywords correspond to the CLI options in §7 (e.g. `rp_group_bp`, `segment_join_bp`, `rp_pad_bp`, `snp_cluster_bp`, `snp_min_cluster`, `check_tables`).
+
+#### Reuse the loaded DNA cache and the cousin relationships
+
+When integrating this into VP, pass the existing `worker_dna_cache` containing
+normalized DataFrames and the relationship map. For a previously created,
+cousin-curated workbook the equivalent file-based call is:
+
+```python
+from tools.visual_phasing_checker import check_workbook
+
+COUSIN_CONSTRAINTS = {
+    "Wendy": ["Koran", "Schumacher"],
+    "LS": "Schumacher",
+}
+
+result = check_workbook(
+    xlname,
+    raw_genotypes=worker_dna_cache,
+    cousin_constraints=COUSIN_CONSTRAINTS,
+    rp_axis="auto",
+    refine=True,
+)
+```
+
+Within VP's main script, optionally pass `vp_engine=sys.modules[__name__]`
+to reuse the current engine and its configuration rather than loading another
+engine module when a missing comparison needs scanning. No need to export
+the cache. Keep cousins in the same dictionary: triplet building looks up
+only the sibling names. If appending cousins to an existing workbook, run
+the checker on the resulting saved, combined workbook, not on the temporary
+cousin-only workbook. The core API plans edits; use the existing
+`write_refined_copy` function to write a separate copy and never overwrite
+the user's curated input. For a fresh unassigned workbook use the existing
+`phase_assigned=False` workflow until a grandparent color palette is available.
 
 ### 9.2 Structured results
 
@@ -960,6 +1380,9 @@ For all API layout overrides use numeric one-based column indices. Other keyword
 - `stats`: list of `SheetStats` records for examined chromosomes.
 - `notes`: report header, layout, palette, numeric mapping and SNP information.
 - `snp_maps`: dictionary mapping chromosome integers to lists of inclusive `SNPCore` objects.
+- `cousin_evidence`: nested chromosome/column dictionary of positive
+  `CousinEvidence` records (sibling, cousin, permitted colors, overlap fraction).
+  Partial overlaps are review notes, not full-core evidence.
 - `errors`, `warnings`: aggregate counts.
 - `lines()`: iterator yielding the formatted report, without trailing line terminators.
 

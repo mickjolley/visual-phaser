@@ -21,7 +21,7 @@ COUSINS: Enter comma-separated names of the individuals to be compared with all 
 pre-existing file. Leave blank ([]) when creating a new file.
 
 CHROMOSOMES: Chromosome selected (1-23). More than one chromosome may be entered.
-Leave empty for all chromosomes.
+Leave empty for all 22 autosomes. Select 23 explicitly for diploid X compatibility.
 
 EXCEL_FILE_NAME: Name of the .xlsx file. Do not include the ".xlsx", This is
 added automatically.
@@ -32,43 +32,30 @@ matches. If only siblings are being compared set this to True.
 
 CHROM_TRUE_SIZE: Set to True for true size. Set to False for normalized size.
 
-LINEAR_CHROMOSOME: True uses a linear genetic-distance (cM) scale; False uses
-a linear base-pair scale; 'lmo' uses legacy marker order (equal spacing per
-distinct master-table marker, sparse regions compressed, ruler labels in Mb).
-Graphics, ruler and worksheet columns share this axis. RP inference is unchanged.
+LINEAR_CHROMOSOME: Legacy compatibility flag. New fork workbooks always use a
+persisted linear physical axis shared by every evidence layer.
 
-MERGE_FILES: Set to True if merging of DNA files is desired. If it is desired
-to treat match pairs separately, set to False. This is useful if one of the
-files is missing a lot of SNPs or if LINEAR_CHROMOSOME is set to True. Missing
-SNPs are shown in gray. Default = True.
+MERGE_FILES: Legacy compatibility flag. The fork always retains pair-specific
+overlap, so a sparse third kit cannot remove evidence from another pair.
 
-RESOLUTION: Display width multiplier in all modes; 1 is about 1000 pixels.
-For normalized size it is advised to keep it under 10.
+RESOLUTION: Display width multiplier; independent of RP selection and tolerance.
+At 5, chromosome tracks are five times wider than resolution 1.
+TRACK_WIDTH_PT is the base width in points at resolution 1.
 
-AUTO_REC_PNTS: Calculate RPs in cM, base-pair or legacy marker-order mode. Cousin appends
-preserve the reference workbook's RP columns and saved genomic layout.
+AUTO_REC_PNTS: Set automatic RP columns at filtered HIR/FIR bar changes.
 
-ARP_TOLERANCE: Grouping distance for approximate NIR/HIR RP transitions in kb.
-Default = 750. Independent of RESOLUTION and cM/base-pair display mode.
-Grouped NIR/HIR transitions use their BP midpoint. Nearby FIR transitions from
-different pairings with a common sibling use one RP at the first FIR coordinate.
-FIR edges from the same pairing stay separate; all segment graphics stay unchanged.
-With RP_SET_RULES = 'improved', this is an association allowance: directed
-transitions and intervening evidence can require distinct RPs within that distance.
+ARP_TOLERANCE: Physical RP grouping distance in kb, independent of plot width
+and RESOLUTION. Current value: 250 kb.
 
-RP_SET_RULES: 'legacy' keeps the existing RP selector (default if omitted).
-'improved' uses chromosome-wide inheritance inference for three or more full siblings
-on autosomes, including uncertain NIR/HIR midpoints and FIR repair/density checks.
-Final lower bands follow the selected path; scanner tables retain their original
-values with FIR provenance comments. Search is exact through six siblings and
-approximate for larger sets. The method remains experimental. X uses legacy rules;
-cousin appends preserve the saved reference layout and existing comparison method.
-
-AUTO_RP_ASSIGN: Set AUTO_RP_ASSIGN to True if automatic assignment of
-recombination points is desired.
+AUTO_RP_ASSIGN: Label each RP with the most-supported kit on the chromosome sheet.
+Distinct pairs vote; tied votes remain unresolved and are flagged for review. These suggestions do not establish parental side or grandparent.
 
 REPAIR_FILES: Converts isolated NIR and HIR SNPs to FIR. Converts isolated
 NIR SNPs to HIR. Default = True.
+
+SCALE_FACTOR: Deprecated GUI/config compatibility only. New workbooks use
+TRACK_WIDTH_PT and saved column geometry. Offline layouts use estimated dimensions;
+Excel COM measurement is optional.
 
 HIR_CUTOFF: Default value = 7 cM
 
@@ -97,41 +84,36 @@ MM_DIST: Number of Kbs between mismatches to end segment. Default = 1000.
 
 NO_CALL: Character assigned to a no-call IN PHASED FILES.
 
-UNKNOWN_SNPS: 'legacy' preserves upstream no-call handling (default).
-'improved' treats any partial no-call as UNKNOWN, excludes it from repair and
-segment support, and skips it without splitting segments or extending endpoints.
-This changes UNKNOWN handling only, not the full new_dev_rjs genetics preset.
-
 © 2026 Mick Jolley (mickj1948@gmail.com)
 
 """""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
 
 # Path to DNA files.
-FILES_PATH = r'*********'
+FILES_PATH = 'C:\\temp\\Visual-phaser\\DNA'
 
 # Path to .xlsx file.
-WORKING_DIRECTORY = r'*********'
+WORKING_DIRECTORY = 'C:\\temp\\Visual-phaser\\clean_dev_rjs'
 
 # Path to min_map.txt file.
-MAP_PATH = r'********'
+MAP_PATH = 'C:\\Users\\rjs\\Documents\\GitHub\\visual-phaser\\minmap'
 
 # SIBLINGS to be compared. Make sure that no two files share the same name.
-SIBLINGS = ['****','****','****']
+SIBLINGS = ['Diane', 'Tom', 'Ray']
 
 # Phased files to be compared to each other.
-PHASED_FILES = ['****','****','****']
+PHASED_FILES = []
 
 # Evil Twin files to be compared to SIBLINGS.
-EVIL_TWINS = ['****','****','****']
+EVIL_TWINS = []
 
 # COUSINS to be compared with SIBLINGS in a pre-existing file.
-COUSINS = ['****','****','****']
+COUSINS = []
 
 # Chromosome selected. Leave empty to select all the chromosomes.
 CHROMOSOMES = []
 
 # Excel file name. Leave ".xlsx" out.
-EXCEL_FILE_NAME = ''
+EXCEL_FILE_NAME = 'siblings_test_cM_1cM_75HIR'
 
 # Suppress no-matches. Set to True if display of no-matches is desired.
 SHOW_NO_MATCHES = True
@@ -139,19 +121,20 @@ SHOW_NO_MATCHES = True
 # Chromosome true size. Set to False for normalized size.
 CHROM_TRUE_SIZE = False
 
-# True: linear cM; False: linear base pairs; 'lmo': legacy marker order (Mb labels).
-LINEAR_CHROMOSOME = False
+# Linearize the chromosome.
+LINEAR_CHROMOSOME = 'lmo'
 
 # Select merging of DNA files. Default = True
 MERGE_FILES = True
 
-# Display width multiplier in either mode. Default = 1 (about 1000 pixels).
-RESOLUTION = 1
+# Display width multiplier only. RP detection uses genomic positions.
+RESOLUTION = 5
 
-# Calculate RPs in either display mode. Cousin appends keep the saved columns.
+# Set AUTO_REC_PNTS to True if calculation of RPs is desired. ARP is not
+# activated in LINEAR_CHROMOSOME mode or when COUSINS is not empty.
 AUTO_REC_PNTS = True
 
-# RP association distance in kb; improved evidence can keep nearby events separate.
+# Physical RP grouping tolerance in kb, independent of display RESOLUTION.
 ARP_TOLERANCE = 750
 
 # Set AUTO_RP_ASSIGN to True if automatic assignment of recombination points is
@@ -163,7 +146,7 @@ AUTO_RP_ASSIGN = True
 REPAIR_FILES = True
 
 # HIR Minimum segment length (cM). The default is 7.
-HIR_CUTOFF = 7
+HIR_CUTOFF = 1
 
 # FIR cutoff. FIRs less than 1cM in length are probably not significant.
 FIR_CUTOFF = 1
@@ -191,20 +174,29 @@ LINUX_FONT_STRING = '*/fonts/truetype/family/DejaVuSerif-Bold.ttf'
 SAVE_SEG_FILES = True
 
 # Opt in to UNKNOWN handling only; existing configs without this use 'legacy'.
-UNKNOWN_SNPS = 'legacy'  # Choose 'improved' to test; segment/RP results may change.
+UNKNOWN_SNPS = 'improved'
 
-# Opt-in modular RP event rules for three or more full siblings on autosomes.
-# Missing setting uses legacy. Improved selects chromosome-wide RPs and lower bands.
-# SNP classification and scanner tables keep the selected UNKNOWN_SNPS behavior.
-# ARP_TOLERANCE is an association distance, never an automatic merge rule.
-RP_SET_RULES = 'legacy'  # 'improved' selects chromosome-wide RP inference; independent of UNKNOWN_SNPS.
+RP_SET_RULES = 'improved'
+
+COUSIN_CONSTRAINTS = {
+    "Emyrald": ["Schumacher"],
+    "Lynz": [
+        "Koran",
+        "Schumacher",
+        "Whalen",
+        "Billson",
+    ],
+    "Wendy": ["Koran", "Schumacher"],
+    "Sue": ["Koran", "Schumacher"],
+    "LS": "Schumacher",
+}
 
 """""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
 You shouldn't have to change the parameters below.
 """""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
 
 # Minimum number of HIR SNPs.
-HIR_SNP_MIN = 200
+HIR_SNP_MIN = 75
 
 # Minimum number of FIR SNPs.
 FIR_SNP_MIN = 75
@@ -214,17 +206,3 @@ MM_DIST = 1000
 
 # Character assigned to no calls in phased files.
 NO_CALL = 'X'
-
-
-# Optional chromosome-wide transition prior (improved RP mode, autosomes only).
-# fixed preserves the current crossover cost; bherer_sex_specific uses separate
-# female/male maps; bherer_sex_average is the control using one sex-average map.
-RP_TRANSITION_MODE = 'fixed'
-# Empty means the combined refined archive already in minmap/bherer2017.
-# For the European-only map, give an archive or extracted map directory.
-RP_BHERER_MAP_PATH = ''
-# Provisional scale: cost at this distance equals the legacy crossover cost.
-RP_MAP_REFERENCE_CM = 0.01
-RP_MAP_MIN_CM = 0.000001
-# 0 = fixed costs, 1 = full normalized map weighting (not calibrated).
-RP_MAP_STRENGTH = 1.0

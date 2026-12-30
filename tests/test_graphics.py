@@ -603,7 +603,8 @@ def test_worker_marks_orange_transitions_as_fixed_without_changing_segment_table
     config = dict(vars(vp._cfg))
     config.update(WORKING_DIRECTORY=str(output), REFERENCE_CM=100, LINEAR_CHROMOSOME=False,
                   CHROM_TRUE_SIZE=False, RESOLUTION=5, COUSINS=[], REPAIR_FILES=False,
-                  HIR_CUTOFF=1, FIR_CUTOFF=1, HIR_SNP_MIN=10, FIR_SNP_MIN=10)
+                  HIR_CUTOFF=1, FIR_CUTOFF=1, HIR_SNP_MIN=10, FIR_SNP_MIN=10,
+                  RP_SET_RULES='legacy')
     result = vp.thread_chromosome(1, [('A', 'B'), ('A', 'C'), ('B', 'C')],
                                   ['A', 'B', 'C'], str(inputs),
                                   np.array([1, 2000000, 4000000, END]), np.array([0, 10, 70, 100]),
