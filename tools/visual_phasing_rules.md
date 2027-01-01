@@ -1,13 +1,13 @@
 # Visual Phasing: Rules for Inheritance, Recombination and Ancestral Haplotype Recovery
 
-**Revision B — 1 January 2027**  
-**Scope:** Visual Phaser / `clean_dev_rjs`, full-sibling autosomal analysis, workbook checker and future pedigree-aware extensions.
+**Revision C — 1 January 2027**  
+**Scope:** Visual Phaser / `clean_dev_rjs`, primarily autosomal analysis of three or more full siblings without requiring a tested parent, using optional cousin evidence, workbook validation and future pedigree-aware extensions. Parent-assisted phasing is an optional extension (Section 11A); two-sibling analysis remains supported in principle, with greater ambiguity.
 
 ## 0. Visual phasing for beginners — quick-reference rules
 
 Visual phasing is a way to work out which portions of your chromosomes came from each of your four grandparents. It is most useful when the grandparents or parents cannot be tested, but DNA results for three or more full siblings are available. Two siblings can also be used, although more assignments may remain ambiguous. Known relatives, including cousins, can provide the additional evidence necessary to identify the grandparents by name.
 
-Start with these practical rules. The numbered technical catalogue beginning in Section 1 explains the reasoning, exceptions and software implementation.
+Start with these practical rules. The numbered technical catalogue beginning in Section 1 explains the reasoning, exceptions and software implementation. The primary workflow is for three or more siblings, even if no parent or additional relative can be tested.
 
 ### Core inheritance rules
 
@@ -117,7 +117,15 @@ Without the named or side-specific evidence, one cannot necessarily deduce that 
 - **Review unexpected results:** examine SNP coverage, genotyping errors, missing short segments, possible double crossovers and independent anchors. Do not alter confirmed cousin-derived colors just to satisfy a single problematic bar.
 - **Repeat on the other chromosomes.** Save the original workbook, keep uncertain assignments distinct from established facts, and retain the alternatives if the available family data do not resolve them.
 
-For the biological details and historical background, see [Athey (2010)](https://jogg.info/wp-content/uploads/2021/09/61.004.pdf). The technical rule catalogue below expands these beginner rules into precise constraints, evidence-quality checks, correction hypotheses, and extensions for more than three siblings and other relatives. In particular, R001–R040 develop the basic inheritance and recombination logic, R041–R076 explain the reliability of SNP and segment observations, R077–R113 describe cousin information and ancestral reconstruction, and R126 onward covers workbook validation.
+For the biological details and historical background, see [Athey (2010)](https://jogg.info/wp-content/uploads/2021/09/61.004.pdf). The technical rule catalogue below expands these beginner rules into precise constraints, evidence-quality checks, correction hypotheses, and extensions for more than three siblings and other relatives. In particular, R001–R040 develop the basic inheritance and recombination logic, R041–R076 explain the reliability of SNP and segment observations, R077–R113 describe cousin information and ancestral reconstruction, R126–R158 cover workbook validation and correction, and R164–R175 describe optional parent-assisted phasing.
+
+### Optional: when a parent's DNA is available
+
+MEJ's *The Use of Phased Files for Assigning Segments in Visual Phasing V5* demonstrates how a tested mother or father can help orient the two parental tracks and resolve difficult recombination points. With a tested mother, for example, a homozygous maternal SNP in a heterozygous child identifies which allele came from the father. The Opposite, Same and Evil Twin files described in Section 11A make such information available as additional comparison charts.
+
+If the ordinary sibling comparison is HIR and independent parent-assisted evidence establishes that the siblings share their father's copy, they must carry different copies from their mother. This does not yet identify the actual grandparents. Use established cousin matches or other lineage-specific evidence for those names.
+
+Three or more full siblings remain preferable: the additional comparisons help identify the child responsible for each crossover. With two siblings, a known parent may identify the parental side of a change without distinguishing which child recombined. Keep both possibilities if no further evidence resolves them. A parent is helpful, never a prerequisite for the main workflow.
 
 ### About the complete rule catalogue
 
@@ -594,6 +602,103 @@ The visual-phasing workbook is a human-curated hypothesis plus derived scanner e
 
 **R163 — Event invisible in sampled markers. [L/E; Future]** Even a known GP-of-origin change may be unidentifiable to an SNP array if informative variation is absent. A method may exclude specific alternatives or infer a broad interval, but cannot reconstruct an exact unobserved sequence or event coordinate without data.
 
+## 11A. Optional parent-assisted phasing
+
+The main subject of this catalogue remains visual phasing and correction of a workbook for three or more full siblings, ordinarily with no tested parent. All the preceding inheritance, RP, SNP, cousin and evidence-quality rules still apply. A tested parent adds constraints rather than replacing the sibling-only model. With two siblings, the same general framework is valid but often admits additional competing inheritance histories.
+
+MEJ's *The Use of Phased Files for Assigning Segments in Visual Phasing V5*, pp. 1–8, supplies a worked example of this optional method using one tested mother and three siblings. The example uses Opposite and Evil Twin files to complete relative parental-track assignments and resolve close RPs, before using cousins to identify individual grandparents. It is a successful example, not a guarantee that every family or interval can be completely resolved. The earlier guide refers to the older Visual Phaser interface; the corresponding file generation and comparison configuration also exist in the inspected local development workspace.
+
+### Parent-assisted files and informative markers
+
+The `Phased_Kit_Maker_V8.py` utility generates synthetic diploid-format files containing duplicated single-allele calls where informative, or a no-call where the allele cannot be uniquely inferred. MEJ distinguishes the following modes.
+
+| Mode | Mother as reference | Father as reference | Represents |
+|---|---|---|---|
+| Opposite | mp (paternal) | pm (maternal) | Inferred allele from the untested parent |
+| Same | mm (maternal) | pp (paternal) | Inferred transmitted allele from the tested parent |
+| Evil Twin (ET) | etm (maternal) | etp (paternal) | Inferred complementary, untransmitted allele from the tested parent |
+
+These are not separately tested individuals. Nor does the ET constitute a single fixed ancestral homolog across a whole chromosome: it follows the complementary transmission of the tested parent at each locus. The corresponding pair of parental homologs may themselves contain segments recombined in earlier generations.
+
+The following examples assume reliable diploid genotypes and the ordinary two-parent model, with the mother as the reference. A, C and G denote alleles; a question mark denotes an unresolved allele.
+
+| Mother | Child | Same (maternal) | Opposite (paternal) | ET (maternal) |
+|---|---|---|---|---|
+| AA | AA | A | A | A |
+| AA | AC | A | C | A |
+| AC | AA | A | A | C |
+| AC | CC | C | C | A |
+| AC | AC | ? | ? | ? |
+| AA | CC | Conflict | Conflict | Conflict |
+
+At a mother–child opposite homozygote (last row), the ordinary inheritance model cannot explain both calls. Check sample identity, build, strand and genotyping error before attempting to assign a phase. The existing kit-generation helper can duplicate a homozygous child's allele without first rejecting every incompatible parental call; an improved checker should validate the original parent and child genotypes, rather than treating every generated call as verified.
+
+MEJ finds the Same files less useful in practice. A plausible reason is that homozygous reference-parent loci yield identical inferred Same alleles for every child, regardless of which homolog each child received; heterozygous parent-child combinations can also be unresolved. This is a limitation of that marker set and its display, not a theorem that Same files cannot be useful. At informative loci, retain their valid transmission constraints.
+
+### Rules for parent-assisted inheritance inference
+
+**R164 — Opposite-parent allele extraction. [L; VP partial / CK future]** If the reference-parent genotype and child genotype uniquely identify the allele inherited from the reference parent, the other child allele is determined. Record the opposite-parent allele only at validated informative markers; do not infer a unique allele from an ambiguous heterozygous combination. See R047–R048.
+
+**R165 — Same-parent allele extraction. [L; VP partial / CK future]** The transmitted allele of the reference parent can be identified at sites where the compatible transmissions all agree. When both the parent and child are heterozygous for the same two alleles, both parental assignments may remain possible. The parent-child pair must be Mendelian-compatible.
+
+**R166 — Complementary parental transmission. [L; VP partial / CK future]** For a heterozygous tested parent, if the transmitted allele is known, the other allele is the child's ET allele. At a homozygous reference-parent site the complementary allele is the same regardless of the inherited homolog. The ET is a derived complement, not independent evidence of a grandparent's entire haplotype.
+
+**R167 — Parent-specific sibling sharing. [L/E; VP partial / CK future]** Reliable phase-resolved sharing and opposition on one parental side constrain the relative bits of all siblings on that axis. At one SNP, different inherited alleles exclude a shared homolog on that side, but equal alleles alone do not prove it. Establish regional sharing using multiple informative loci and jointly consistent inheritance evidence. Enforce R011–R012 globally.
+
+**R168 — Parental sharing subtraction. [L; Future]** If the true ordinary sibling sharing score q and one side's homolog-sharing indicator are established as compatible inheritance states, the other indicator is their difference. The remainder must be 0 or 1. A negative value or value above 1 is a conflict to investigate, not a valid state. Use uncertain observations as conditional constraints, not exact arithmetic on the scanner's reported labels.
+
+**R169 — Evil Twin comparisons. [L/E; VP partial / CK future]** Compare an ordinary sibling's genotype to another sibling's complementary allele at a heterozygous reference-parent marker. If the complementary allele is absent from the ordinary sibling's genotype, that sibling must have received the same reference-parent allele as the ET's source child. If the ordinary sibling is homozygous for the complementary allele, it must have received the opposite reference-parent allele. A heterozygous ordinary genotype containing both reference-parent alleles does not distinguish the two. Regional ET patterns can corroborate side-specific sharing or opposition; do not treat every HIR with an ET as proof of opposition.
+
+**R170 — Parent-informed RP attribution. [L/E; Future]** Given informative side-specific comparisons, apply the same one-bit transition and affected-pair rules independently on each parental axis. With three or more siblings, a single resolved transition can identify its owner through the common child in the affected comparisons. With two siblings, the changing side may be identifiable while the child responsible remains ambiguous. Independent named anchors or phase-resolved parental transmission may resolve the tie.
+
+**R171 — Parent-informed multiple-event resolution. [L/E; Future]** Test one-event, multiple-event and competing event-order hypotheses using ordinary sibling constraints plus parental transmission and ET evidence inside the uncertain interval. The two data sources can distinguish an otherwise ambiguous intermediate state. Retain alternatives when no informative markers or anchors separate them; a parent test does not guarantee that both nearby RPs are resolved. See R027–R036 and R147.
+
+**R172 — Synthetic kit semantics. [W/E; VP partial / CK future]** Duplication of a single inferred allele produces a diploid-format record for plotting; apparent FIR means equality of duplicated calls, not two shared biological copies. Phased-vs-phased and sibling-vs-ET comparisons must not enter the ordinary sibling-pair q matrix as if the synthetic kits were siblings. Preserve their source child, reference parent, mode, interval and marker provenance.
+
+**R173 — Informative-marker requirement. [L/E/W; Future]** Exclude or explicitly mark missing calls and ambiguous allele assignments when deriving side-specific constraints. A homozygous reference parent can fix the transmitted allele without distinguishing that parent's homologs, but may help identify the opposite-parent allele. Determine informativeness separately for each side. The legacy comparison code can color phased no-calls green for continuity; this display treatment must not become positive homolog-sharing evidence in the checker.
+
+**R174 — Derived-evidence dependence. [E/W; Future]** Opposite, Same and ET files are derived from the original parent and sibling calls. Their multiple charts must not be multiplied as independent genetic likelihoods or votes. Where all raw genotypes are available, evaluate each original genotype once at each marker against the candidate inheritance state; use synthetic charts for localization, explanation or appropriately deduplicated evidence when original calls are unavailable.
+
+**R175 — Parent-informed anonymity. [L/E; Future]** A tested unphased parent can help orient the maternal and paternal axes and identify relative parental homolog groups; it does not by itself name the corresponding grandparents. Retain the M1/M2 and P1/P2 label symmetries until named or otherwise established ancestry anchors resolve them. A reliably phased parent with known origin, or a lineage-specific cousin match, supplies additional information.
+
+### Parent-specific consistency table
+
+Let q be the true ordinary sibling sharing score, and let E_m and E_p be the maternal and paternal same-homolog indicators (each is 0 or 1). Then:
+
+    q = E_m + E_p
+    E_m = q − E_p
+
+The inverse calculation follows if maternal sharing is known. A reliable Opposite-file paternal comparison supplies evidence for E_p when the mother is the reference.
+
+| Ordinary sibling state | Established paternal sharing | Implied maternal sharing |
+|---|---|---|
+| FIR | Same | Same |
+| HIR | Same | Different |
+| HIR | Different | Same |
+| NIR | Different | Different |
+| FIR | Different | Inconsistent |
+| NIR | Same | Inconsistent |
+
+Use the corresponding reversed maternal/paternal table if the father is the reference. Unknown or insufficient parental-phase evidence must leave both applicable possibilities open.
+
+### Why three or more siblings remain preferable
+
+With only A and B, a change in paternal sharing from same to different can result from A switching or B switching. Opposite phased comparisons may establish that it is paternal, without distinguishing these two event owners. With a third sibling C and reliable complete side-specific observations, changes in AB and AC with an unchanged BC identify A under the single-event interpretation, as in R021–R022. Close multiple events can still be ambiguous.
+
+The complete N-sibling model exploits N(N−1)/2 ordinary comparisons, plus the available SNP and relative evidence. The optional parent-derived constraints strengthen this same joint inference; they are not a reason to reduce the analysis to selected pairs or to require a parent. In the two-sibling case, additional phased-parent information or a reliable GP anchor may resolve ownership; absent that evidence, retain both histories.
+
+### Proposed integration into the existing checker
+
+The existing Visual Phaser configuration accepts `PHASED_FILES` and `EVIL_TWINS`. In the inspected V1.3.3 source, the former are compared pairwise, while ET files are compared against ordinary siblings other than their source child. MEJ's page 1 description of comparing two ET files directly should be read in light of the actual figure rows and code: the illustrated diagnostic comparison is sibling-vs-ET. ET-vs-ET would require different interpretation. Naming and the older GUI workflow are documented in MEJ's guide.
+
+The preferred extension is to constrain the original raw-genotype model (R041–R058) rather than implement a separate IBD scanner. For each candidate inheritance vector, the same four latent parental alleles predict the unordered diploid genotypes of all children. If the mother is tested, the unordered pair of latent maternal alleles must also explain her original genotype; impose the analogous constraint for a tested father. Count genotype disagreements once per original called person-marker, and retain the existing handling of no-calls, errors and incomplete coverage. A parent whose genotype is not supplied imposes no new constraint. This is a proposed integration, not a claim that the present checker already consumes parent files in this way.
+
+- Keep the current workbook, ordinary MATCH/FIR tables, all-sibling raw SNP model and cousin evidence as primary input.
+- Accept original tested-parent calls, or explicitly typed phased/ET comparisons when raw calls are unavailable, as optional additional evidence with the correct side and provenance.
+- Evaluate parent-informed constraints within existing interval and RP hypotheses, using the same sex-specific transition priors and black-anchor protections.
+- Retain ambiguity and report conflicts in the existing action-oriented report. Do not auto-fill on the strength of a synthetic green/no-call bar.
+- With no parent data, preserve the existing sibling-only algorithm, scoring and output. Do not require new files or additional cousin tests.
+
 ## 12. Athey's limitations reconsidered
 
 Athey (2010) describes phasing multiple children with one tested parent. His limitations are meaningful for that observation set. He also explicitly discusses cousin comparisons for origin labeling earlier in the paper, so the novelty is not the mere use of cousins, but their integrated role as constraints on otherwise ambiguous inheritance paths and, where possible, recovery of missing ancestral copies. Later HAPI-RECAP research demonstrates the practical value of incorporating IBD between reconstructed parental haplotypes and other relatives.
@@ -637,6 +742,12 @@ Given the user's established Schumacher cousin interval 83–90.2 Mb and a repor
 
 The niece can inherit different homologs of her deceased father along the chromosome. A phase-established paternal segment may represent an ancestral copy not found in any of the three living siblings. If her mother's data are available, subtract or phase away the maternal contribution. A known paternal cousin match supports ancestral attribution. To recover a specific absent father's haplotype, use the niece's paternal transmission, not her unphased diploid genotype or absence of a reported match alone. Across additional cousins, identify the same ancestral copies rather than treating all same-GP segments as interchangeable (R096, R100–R113).
 
+### Example G — MEJ's parent-assisted Chr1 demonstration
+
+MEJ's V5 guide, pp. 3–8, Figures 2–7, presents three siblings A, B and C, with their mother as the reference. The ordinary sibling comparison tracks alone initially assigned the two close boundaries P/Q and Q/R to B. The Opposite paternal comparisons and maternal ET comparisons instead supported two events owned by C: a maternal switch at P/Q followed by a paternal switch at Q/R. The finished chromosome satisfies the ordinary sibling comparisons without unfilled relative inheritance blocks. Named grandfather versus grandmother assignments remain a separate step using lineage-specific relatives.
+
+This example illustrates R025, R029, R033, R036, R146–R147 and R167–R175. It is a useful parent-assisted regression fixture if the original raw genotypes and workbook become available; the figures alone are not a raw-data test. It also illustrates what an independent evidence stream could contribute to the primary project's Chr19 close-event investigations, without asserting that a parent test is available for that family.
+
 ## 14. Implementation crosswalk
 
 Reviewed against the local development workspace based on commit `27dd67f`, including the subsequent uncommitted checker/refinement modifications available in the workspace. This does not assert that those modifications are already merged into upstream main.
@@ -650,6 +761,8 @@ Reviewed against the local development workspace based on commit `27dd67f`, incl
 | `tools/visual_phasing_checker.py` | R001–R015, R041–R057, R077–R094, R126–R142 | Layout, RP consistency, numeric and graphics checks, raw SNP and cousin constraints |
 | `tools/vp_checker_inputs.py` | R052, R077–R081, R094, R136 | Input data reuse and interval evidence |
 | `tools/workbook_refinement.py` | R055–R056, R077–R099, R126–R158 | Named-state inference, correction alternatives, black anchors, copy/report |
+| `phased files/Phased_Kit_Maker_V8.py` and VP `PHASED_FILES` / `EVIL_TWINS` | R164–R167, R169, R172 | Existing optional allele extraction and synthetic comparison plotting; full genotype validation and joint parent-assisted scoring are proposed |
+| **Optional future parent-aware constraints** in joint inference and workbook refinement | R164–R175 | Consume original parent genotypes or typed derived evidence; resolve relative sides and RP alternatives without requiring a parent |
 | **Future pedigree-aware haplotype recovery module** | R058, R100–R113, R159–R163 | Ancestral homolog reconstruction from phased relatives and transmission paths |
 
 For existing detailed implementation descriptions see `RECOMBINATION_README.md`, `IMPROVED_MODE_README.md`, `JOINT_INFERENCE_README.md`, `BHERER_INFERENCE_README.md` and `tools/visual_phasing_checker.md`. The rule catalogue does not duplicate all configuration settings. In particular, exact search sizes differ by engine: anonymous chromosome-wide search supports 2–6 siblings before approximation; named refinement 2–5; local correction review 2–6 with at most two internal track flips on a capped grid. A rule's mathematical generality does not extend these implementation limits.
@@ -678,6 +791,13 @@ A useful long-term suite would implement the numbered rules as parameterized tes
 | T16: Multiple equally optimal paths | All relevant alternatives preserved; no arbitrary unique winner |
 | T17: Unhelpful negative-gain candidates | Hidden from human correction report, available in structured API |
 | T18: Map-prior sensitivity | Positive evidence can retain a short event; unknown map coverage falls back; parent sex correctly applied |
+| T19: Parent-child genotype combinations | Validate compatible calls and infer only uniquely determined Same/Opposite/ET alleles; contradictions and ambiguous transmissions remain distinct from missing data |
+| T20: Side-specific sharing subtraction | All four valid combinations give the correct maternal/paternal bits; FIR with opposite paternal copies and NIR with shared paternal copies are flagged |
+| T21: ET comparison semantics | Reference AC, ET CC: ordinary AA supports the same maternal homolog, CC supports the opposite, AC is ambiguous; homozygous reference sites cannot establish homolog sharing |
+| T22: Two versus three siblings with parental evidence | In a constructed single-event case, two siblings can identify side but retain both owners absent distinguishing evidence; three complete side-specific pairs identify the common child |
+| T23: Close maternal/paternal events | Test both orders and both owners; informative parent-derived observations of the intermediate state select the supported path; otherwise retain ties |
+| T24: No-call and dependency safeguards | Unknown phased calls add no support; identical raw calls and their three derived kit types are not counted repeatedly; synthetic kits cannot enter the N-sibling q matrix |
+| T25: Optional parent input absent | With otherwise identical configuration and evidence, sibling-only decoder and correction report remain unchanged |
 
 ## 15. Recommended interpretation order
 
@@ -685,7 +805,7 @@ A useful long-term suite would implement the numbered rules as parameterized tes
 2. Map the saved numeric pair tables and determine stable cores and uncertain gaps.
 3. Convert accepted observations to constraints retaining the difference between positive segment evidence, actual nonsharing and unknown.
 4. Enforce all-N sibling inheritance feasibility and find inconsistencies.
-5. Evaluate original raw genotype compatibility where available, with no-call and error provenance.
+5. Evaluate original raw genotype compatibility where available, with no-call and error provenance. If a tested parent is available, optionally add validated parent transmission constraints (R164–R175); otherwise continue the same sibling-only workflow.
 6. Integrate established cousin/relative anchors over actual supported intervals. Propagate absolute and relative constraints only where justified.
 7. Compare the best constant completion with label corrections, RP removal/relocation/attribution, one-switch and double-switch alternatives.
 8. Use genetic-distance-dependent crossover priors and sensitivity analysis; never force an unsupported event or dismiss direct positive evidence on distance alone.
@@ -703,11 +823,14 @@ These publications support the principles, not a claim that the project's empiri
 - [HAPI: efficient haplotype inference from a nuclear family (2011)](https://pmc.ncbi.nlm.nih.gov/articles/PMC3218664/). Family-based inheritance-vector reasoning and informative/uninformative marker states.
 - C. Bhérer, C. L. Campbell and A. Auton (2017). *Refined genetic maps reveal sexual dimorphism in human meiotic recombination at multiple scales*. Nature Communications 8, 14994. [DOI](https://doi.org/10.1038/ncomms14994), [map repository](https://github.com/cbherer/Bherer_etal_SexualDimorphismRecombination). Population-level, sex-specific maps for local crossover priors.
 - E. Y. Durand, N. Eriksson and C. Y. McLean (2014). *Reducing pervasive false-positive identical-by-descent segments detected by large-scale pedigree analysis*. [Article](https://pmc.ncbi.nlm.nih.gov/articles/PMC4104314/). Empirical warning about haplotype/segment matching errors and detector-specific short-IBD reliability. Its reported error rates are not universal thresholds for close relatives or another vendor's detection algorithm.
+- MEJ. *The Use of Phased Files for Assigning Segments in Visual Phasing V5* (supplied eight-page Word document, no date stated). pp. 1–2: Opposite, Same and Evil Twin kit creation and setup; pp. 3–8, Figures 2–7: Chr1 phase assignment and correction of close maternal/paternal events. The description of ET comparisons is interpreted using the illustrated sibling-vs-ET tracks and the local Visual Phaser comparison-pair construction.
 - [Visual Phaser main project](https://github.com/mickjolley/visual-phaser), [clean_dev_rjs branch](https://github.com/mickjolley/visual-phaser/tree/clean_dev_rjs). Local implementation crosswalk based on the inspected workspace snapshot, not a live assurance that its changes have been pushed.
 
 ## 17. Conclusion
 
 Sibling sharing describes relationships among the inherited copies, but does not necessarily identify named grandparents. Raw genotypes constrain possible inheritance configurations, but not always their orientation. Established relatives can provide positive ancestral identity, detect previously invisible crossovers, and identify complementary branches that preserve missing ancestral DNA.
+
+Three or more full siblings without requiring a tested parent remain the main use case. When a parent has been tested, validated parent-assisted constraints can supplement the same inference and may also make two-sibling cases more informative, without guaranteeing unique event attribution.
 
 The best checker should combine these sources without converting weak absence or an unlikely crossover into a hard biological constraint. It must also distinguish reconstruction of a GP-derived segment from recovery of the exact homolog previously present in a particular parent. The latter distinction transforms Athey's limitation from a blanket apparent impossibility to an explicit, testable question about which ancestral copies and transmission paths remain observable.
 
