@@ -1,5 +1,10 @@
 # visual-phaser
 
+`pyrightconfig.json` keeps Pylance/Pyright basic type checking enabled for the
+application, tools, and tests. Generated files and scratch scripts in
+`local-output/` are excluded from workspace analysis. Run `pyright` from the
+repository root to check the same project scope.
+
 `LINEAR_CHROMOSOME` accepts `True` (linear cM), `False` (linear base pairs),
 or `'lmo'` (legacy marker-order spacing with Mb labels). The GUI offers all three;
 see [display modes](IMPROVED_MODE_README.md#legacy-marker-order-display).

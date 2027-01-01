@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tarfile
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -114,7 +115,9 @@ def test_larger_sibling_sets_assign_one_event_using_every_pair(count):
     delay = 0
     for pair, frame in evidence:
         if kits[1] in pair.split('-'):
-            frame.loc[1, 'position'] += delay
+            position = frame.loc[1, 'position']
+            assert isinstance(position, (int, np.integer))
+            frame.loc[1, 'position'] = position + delay
             delay += 10_000
     for ordering in (kits, list(reversed(kits))):
         selected, labels, decisions = rp.select_improved_rp_boundaries(

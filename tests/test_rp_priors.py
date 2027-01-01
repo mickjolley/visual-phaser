@@ -101,6 +101,7 @@ def test_shipped_map_all_autosomes_and_outside_fallback():
     positions = np.array([1,10,20,51377163,51379893,51530693])
     g=(positions,np.zeros((len(positions),3),dtype=int))
     result=build_transition_priors(19,[10,51379893],g,(1,51530694),p)
+    assert result is not None
     assert result[10]['map_status']=='outside_map_range'
     assert result[10]['weights']==[1.0,1.0]
     assert result[51379893]['map_status']=='available'

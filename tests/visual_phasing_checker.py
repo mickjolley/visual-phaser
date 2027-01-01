@@ -39,7 +39,7 @@ import re
 import sys
 import warnings
 import xml.etree.ElementTree as ET
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple, cast
 
 from openpyxl import load_workbook
 from openpyxl.styles.colors import COLOR_INDEX
@@ -623,7 +623,7 @@ def check_pair_images(view, layout, end, states, result, stats, digit_width):
             continue
         # VP's lower bar, away from the top SNP-level plot.
         y = min(height - 1, int(height * .85))
-        line = [picture.getpixel((x, y)) for x in range(width)]
+        line = [cast(Tuple[int, int, int], picture.getpixel((x, y))) for x in range(width)]
         if sum(pixel in BAR_COLORS for pixel in line) < width * .5:
             result.add("WARNING", "IMAGE_PALETTE", ws.title, location,
                        "{} / {}: no recognizable VP lower bar; not scored.".format(a, b))
@@ -912,12 +912,12 @@ def fit_snp_path(path_states, markers):
                       costs[0][:i] + costs[1][i:])
     if len(costs) != 3:
         raise ValueError("SNP gap fit supports at most two crossovers")
-    left = [pref[0][i] - pref[1][i] for i in range(n+1)]
-    right = [pref[1][i] + pref[2][-1] - pref[2][i] for i in range(n+1)]
+    left = [float(pref[0][i] - pref[1][i]) for i in range(n+1)]
+    right = [float(pref[1][i] + pref[2][-1] - pref[2][i]) for i in range(n+1)]
     for i in range(n+1):
         if i not in allowed:
             left[i] = right[i] = float("inf")
-    premin, sufmin = [], [0]*(n+1)
+    premin, sufmin = [], [0.0]*(n+1)
     for value in left:
         premin.append(min(value, premin[-1]) if premin else value)
     for i in range(n, -1, -1):
@@ -1217,6 +1217,7 @@ def check_workbook(path, *, name_col=None, first_col=None, rp_row=None,
         palette = infer_palette(usable, result)
         if palette is None:
             return result
+        assert reference is not None
         if raw_map:
             available = {chromosome_number(view.ws.title) for view, _, _ in usable}
             missing = set(raw_map) - available

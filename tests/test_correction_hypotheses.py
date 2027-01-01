@@ -33,7 +33,7 @@ def review(wb, **kwargs):
 class CorrectionTests(unittest.TestCase):
     def test_table_only_single_change_review_not_write(self):
         wb=make_book()
-        ws=wb.active
+        ws=wb.worksheets[0]
         assign(ws,9,('Billson','Koran','Whalen','Schumacher','Whalen','Koran'))
         result,r=review(wb)
         base=next(h for h in r.hypotheses if h.family.startswith('H0'))
@@ -88,7 +88,7 @@ class CorrectionTests(unittest.TestCase):
 
     def test_internal_raw_and_table_candidate(self):
         wb=isolated_book()
-        ws=wb.active
+        ws=wb.worksheets[0]
         assign(ws,9,('Billson','Koran','Billson','Koran','Billson','Koran'))
         # Independently accepted FIR on both outside intervals; no FIR
         # assertion in the center. Distinct Tom genotypes in the center

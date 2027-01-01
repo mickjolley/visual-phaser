@@ -242,6 +242,7 @@ def scan_individual_roh(dna_df, chrom, roh_cutoff_mb, err_rate, snp_min, snp_den
     roh_segments = []
     in_roh = False
     st_idx = 0
+    ssnp = 0
     
     for i in range(len(is_homo)):
         if is_homo[i]:

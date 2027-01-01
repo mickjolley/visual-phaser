@@ -26,7 +26,7 @@ def marker(i, calls):
 
 def raw_book(path, rows):
     wb = Workbook()
-    wb.remove(wb.active)
+    wb.remove(wb.worksheets[0])
     for i, name in enumerate(("Diane", "Tom", "Ray")):
         sheet = wb.create_sheet(name)
         sheet.append(["rsid", "chromosome", "position", "result"])
@@ -111,7 +111,7 @@ class SNPTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
             wb = Workbook()
-            ws = wb.active
+            ws = wb.worksheets[0]
             ws.title = "Chr19"
             for i, name in enumerate(("Diane", "Tom", "Ray")):
                 ws.cell(11+3*i, 7, name)
@@ -152,7 +152,7 @@ class MarkerRankAlignmentTests(unittest.TestCase):
 
     def setUp(self):
         self.wb = Workbook()
-        self.ws = self.wb.active
+        self.ws = self.wb.worksheets[0]
         self.ws.title = "Chr6"
         self.layout = Layout(7, 8, 9, ["Diane", "Tom", "Ray"], 11, 3)
         for col, width in zip("HIJ", (60, 20, 20)):
@@ -180,6 +180,7 @@ class MarkerRankAlignmentTests(unittest.TestCase):
         self.assertEqual(legacy, [1, 2])
         self.assertEqual(chosen, [0, 1])
         self.assertEqual([w.start for w in windows], [21000000, 61000000])
+        assert rank_error is not None and physical_error is not None
         self.assertLess(rank_error, 0.01)
         self.assertLess(rank_error, physical_error + 0.01)
         # The wrong physical alignment can have a very small residual too:

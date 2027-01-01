@@ -1,0 +1,21 @@
+{
+  "include": ["."],
+  "exclude": [
+    "**/__pycache__",
+    ".git",
+    ".pytest_cache",
+    ".pytest-tmp",
+    "local-output",
+    "graphify-out",
+    "executable_py2exe",
+    "build",
+    "dist"
+  ],
+  "typeCheckingMode": "basic",
+  "executionEnvironments": [
+    {
+      "root": ".",
+      "extraPaths": [".", "tools", "tests"]
+    }
+  ]
+}

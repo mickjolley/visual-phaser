@@ -64,6 +64,7 @@ def conditions_et(df1,df2,df3,df4):
     
 def load_DNA_file(ind):
     # Load DNA file.
+    df = None
     file_names = os.listdir(DNA_FOLDER)
     
     for filname in file_names:
@@ -151,11 +152,10 @@ def load_DNA_file(ind):
     
             df = df.reset_index(drop = True)
             
-    try:
-        return df
-    except:
+    if df is None:
         print('\nFile does not exist. Check spelling of name.')
-        sys.exit()    
+        sys.exit()
+    return df
 
 if __name__ == '__main__':
     
@@ -174,7 +174,7 @@ if __name__ == '__main__':
             print('\nMode not correctly selected! Please reenter.')
             sys.exit()
             
-    if RELATIONSHIP == 'Mother':
+    elif RELATIONSHIP == 'Mother':
         if MODE == 'Opposite':
             fnme = 'mp'
         elif MODE == 'Same':
@@ -185,7 +185,11 @@ if __name__ == '__main__':
             print('\nMode not correctly selected! Please reenter.')
             sys.exit()
             
-    print('\nPlease wait while files are loaded...')        
+    else:
+        print('\nRelationship must be Father or Mother.')
+        sys.exit()
+
+    print('\nPlease wait while files are loaded...')
             
     # Load parent file.
     dpar = load_DNA_file(PARENT)

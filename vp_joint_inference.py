@@ -346,13 +346,13 @@ def infer_chromosome(intervals, siblings, candidate_positions=None, genotypes=No
     exact_distances = (parent_crossover_distances(all_codes, all_codes, count)
                        if exact else None)
     fixed_edges = (costs.crossover*(exact_distances[0]+exact_distances[1])
-                   if exact and transition_priors is None else None)
+                   if exact_distances is not None and transition_priors is None else None)
 
     def edge_costs(index, left_codes, right_codes):
         """Cost of moving into layer index, also used for backward/tie passes."""
         if fixed_edges is not None:
             return fixed_edges
-        dm, dp = exact_distances if exact else parent_crossover_distances(left_codes, right_codes, count)
+        dm, dp = exact_distances if exact_distances is not None else parent_crossover_distances(left_codes, right_codes, count)
         if transition_priors is None:
             return costs.crossover*(dm+dp)
         wm, wp = transition_priors[int(axis[index])]['weights']
@@ -458,7 +458,7 @@ def infer_chromosome(intervals, siblings, candidate_positions=None, genotypes=No
                         possible_axes.setdefault(siblings[int(k)], set()).add('parent'+str(axis_index))
             possible_event_counts.add(count_changes)
         ambiguous = complement_tie or len(possible_siblings) != len({x['sibling'] for x in changes}) or len(possible_event_counts) != 1
-        review = dict(position_bp=int(a), changes=changes,
+        review: dict[str, Any] = dict(position_bp=int(a), changes=changes,
             possible_siblings=sorted(possible_siblings), possible_event_counts=sorted(possible_event_counts),
             assignment_ambiguous=bool(ambiguous), search_exact=exact)
         if transition_priors is not None:

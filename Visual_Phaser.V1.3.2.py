@@ -1234,6 +1234,7 @@ if __name__ == "__main__":
             ws.freeze_panes = f"{cl(cs(FREEZE_COLUMN)+1)}1"
             format_sheet(ws)
             last_col = 8+len(layout['widths'])
+            graphic_row = 3
             if not COUSINS:
                 set_columns(ws, layout, SCALE_ON)
             else:
@@ -1249,7 +1250,7 @@ if __name__ == "__main__":
                 paste_tables(ws, dx, ds, p_name, FIR_TABLES, SHOW_NO_MATCHES)
                 collected_segments.append((chrom, p_name, dx, ds))
 
-            image_row = graphic_row if COUSINS else 3
+            image_row = graphic_row
             for p_name, dplot_len in res['pair_images']:
                 if not SHOW_NO_MATCHES and p_name not in res['dxtot_pairs']:
                     continue

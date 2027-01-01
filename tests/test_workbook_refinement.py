@@ -21,7 +21,7 @@ MAPPING={19:[SNPCore(19,8,1000000,1999999),SNPCore(19,9,2000000,6000000)]}
 
 def make_book(ambiguous=False):
     wb=Workbook()
-    ws=wb.active; ws.title='Chr19'
+    ws=wb.worksheets[0]; ws.title='Chr19'
     for i,name in enumerate(('Diane','Tom','Ray')):
         ws.cell(11+3*i,7,name)
     for i,pair in enumerate(('Diane-Tom','Diane-Ray','Tom-Ray')):
@@ -109,8 +109,8 @@ class RefinementTests(unittest.TestCase):
 
     def test_black_explicitly_high_confidence(self):
         wb=make_book()
-        self.assertEqual(font_confidence(wb.active['H11'],[]),'high')
-        self.assertEqual(font_confidence(wb.active['I17'],[]),'provisional')
+        self.assertEqual(font_confidence(wb.worksheets[0]['H11'],[]),'high')
+        self.assertEqual(font_confidence(wb.worksheets[0]['I17'],[]),'provisional')
         wb.close()
 
 

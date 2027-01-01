@@ -5,6 +5,10 @@ findings, then writes only approved blank-cell edits to a separate XLSX.
 No RP columns or populated assignments are changed automatically.
 """
 from dataclasses import dataclass, replace
+from typing import List, Tuple, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .visual_phasing_checker import SNPMarker
 from itertools import combinations, product
 from pathlib import Path
 from copy import deepcopy
@@ -59,7 +63,7 @@ def decoded_margins(emissions, edges):
     forward = [emissions[0]]
     for edge, emission in zip(edges, emissions[1:]):
         forward.append((forward[-1][:, None] + edge).min(axis=0) + emission)
-    backward = [None] * len(forward)
+    backward = [np.zeros_like(layer) for layer in forward]
     backward[-1] = np.zeros_like(forward[-1])
     for i in range(len(edges)-1, -1, -1):
         backward[i] = (edges[i] + emissions[i+1] + backward[i+1]).min(axis=1)
@@ -349,6 +353,7 @@ def plan_sheet(view, layout, end, palette, cores, tables, markers, states, resul
                             '{} {}: interval model favors differing grandparents within one workbook cell; existing assignment retained.'.format(name,side))
                     continue
                 best=next(iter(selected))
+                assert best is not None
                 gap=min(g for _,g in decisions)
                 proposed=choices[i][best]
                 label=palette.originals[palette.labels[proposed]]
@@ -505,7 +510,7 @@ def _count_dp_paths(emissions, allowed, left, right, edge_weights):
     nstates=len(emissions[0])
     track_count=nstates.bit_length()-1
     ids=np.arange(nstates,dtype=np.int32)
-    masks=[(0,0,())]
+    masks: List[Tuple[int, int, Tuple[int, ...]]] = [(0,0,())]
     masks.extend((1,1<<i,(i,)) for i in range(track_count))
     masks.extend((2,(1<<i)|(1<<j),(i,j)) for i,j in combinations(range(track_count),2))
     steps=[(k,mask,tracks,ids^mask) for k,mask,tracks in masks]
@@ -582,7 +587,7 @@ class CorrectionHypothesisEvaluator:
     MAX_SIBLINGS=6
     MAX_INTERNAL_CUTS=32
 
-    def __init__(self, view, layout, palette, cores, tables, markers, states,
+    def __init__(self, view, layout, palette, cores, tables, markers: "List[SNPMarker]", states,
                  result, prior, *, coordinate_review=False, anonymous=False,
                  cousin_evidence=None, relative_evidence=None):
         try:
@@ -838,7 +843,13 @@ class CorrectionHypothesisEvaluator:
             tc=float(left[0][path[0]]+right[0][path[-1]]+switch_cost)
             rc=float(left[1][path[0]]+right[1][path[-1]])
             sc=float(terms[0]+terms[2]+terms[3]+.5*terms[4]+terms[6]+left[2][path[0]]+right[2][path[-1]]+fixed)
-            metrics=HypothesisMetrics(*map(int,obs),*map(float,terms[:6]),tc,rc,float(sum(terms[:6])+tc+rc),sc)
+            metrics=HypothesisMetrics(
+                raw_calls=int(obs[0]), fir_conflicts=int(obs[1]), match_conflicts=int(obs[2]),
+                weak_hir_conflicts=int(obs[3]), no_match_conflicts=int(obs[4]),
+                absolute_conflicts=int(obs[5]), relative_conflicts=int(obs[6]),
+                table_cost=float(terms[0]), absence_cost=float(terms[1]), raw_cost=float(terms[2]),
+                absolute_cost=float(terms[3]), relative_cost=float(terms[4]), assignment_cost=float(terms[5]),
+                transition_cost=tc, rp_label_cost=rc, cost=float(sum(terms[:6])+tc+rc), sensitivity_cost=sc)
             edits=[]
             high=False
             for (a,b),s in zip(intervals,path):
@@ -1339,7 +1350,7 @@ def write_refined_copy(source, output, fills):
                 cell=next((c for c in row if c.get('r')==f.address),None)
                 if cell is None:
                     cell=ET.Element(q('c'),r=f.address)
-                    index=next((i for i,c in enumerate(row) if c.tag==q('c') and column_index_from_string(coordinate_from_string(c.get('r'))[0])>col),len(row))
+                    index=next((i for i,c in enumerate(row) if c.tag==q('c') and column_index_from_string(coordinate_from_string(c.attrib['r'])[0])>col),len(row))
                     row.insert(index,cell)
                 if any(c.tag != q('v') or (c.text or '').strip() for c in cell):
                     raise ValueError('Planned fill would overwrite an existing XML cell: '+f.address)

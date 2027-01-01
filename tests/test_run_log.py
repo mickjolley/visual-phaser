@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, Callable, Dict
 
 from vp_run_log import RunLog
 import vp_run_log
@@ -13,7 +14,7 @@ import vp_run_log
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def gui_method(name, namespace):
+def gui_method(name: str, namespace: Dict[str, Any]) -> Callable[..., Any]:
     tree = ast.parse((ROOT / 'VP_Config_GUI.py').read_text(encoding='utf-8-sig'))
     frame = next(node for node in tree.body if isinstance(node, ast.ClassDef)
                  and node.name == 'VPConfigBoaFrame')

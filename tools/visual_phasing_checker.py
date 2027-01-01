@@ -44,7 +44,7 @@ import re
 import sys
 import warnings
 import xml.etree.ElementTree as ET
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple, cast
 
 from openpyxl import load_workbook
 from openpyxl.styles.colors import COLOR_INDEX
@@ -651,7 +651,7 @@ def check_pair_images(view, layout, end, states, result, stats, digit_width):
             continue
         # VP's lower bar, away from the top SNP-level plot.
         y = min(height - 1, int(height * .85))
-        line = [picture.getpixel((x, y)) for x in range(width)]
+        line = [cast(Tuple[int, int, int], picture.getpixel((x, y))) for x in range(width)]
         if sum(pixel in BAR_COLORS for pixel in line) < width * .5:
             result.add("WARNING", "IMAGE_PALETTE", ws.title, location,
                        "{} / {}: no recognizable VP lower bar; not scored.".format(a, b))
@@ -829,6 +829,8 @@ def read_pairwise_segments(ws, names, *, pairs=None):
     """
     chrom = chromosome_number(ws.title)
     result = PairTables()
+    if chrom is None:
+        return result
     aliases = {}
     for a, b in (combinations(names, 2) if pairs is None else pairs):
         pair = (a, b)
@@ -1192,7 +1194,7 @@ def align_rp_windows(ws, layout, end, candidates, lo, hi, ambiguity=0.008,
                 score += 0.045 if not expected <= union else 0.01 if not expected <= common else 0
             costs[i][j] = score
     forward = [costs[0][:]]
-    previous = [[None]*m for _ in range(n)]
+    previous: List[List[Optional[int]]] = [[None]*m for _ in range(n)]
     for i in range(1,n):
         new = [inf]*m
         best, index = inf, None
@@ -1208,7 +1210,9 @@ def align_rp_windows(ws, layout, end, candidates, lo, hi, ambiguity=0.008,
         return None, [], None
     path = [j]
     for i in range(n-1,0,-1):
-        j = previous[i][j]
+        previous_j = previous[i][j]
+        assert previous_j is not None
+        j = previous_j
         path.append(j)
     path.reverse()
     back = [[inf]*m for _ in range(n)]
@@ -1247,7 +1251,7 @@ def make_table_snp_map(ws, layout, end, tables=None, *,
     lo, hi, groups, points = numeric_rp_windows(tables, group_bp, join_bp)
     n = end-layout.first_col
     result.candidate_count = len(groups)
-    if lo is None or hi <= lo or n < 0:
+    if lo is None or hi is None or hi <= lo or n < 0:
         result.problem = "no usable numeric sibling-pair segment span"
         return result
     if len(groups) < n:
@@ -1289,6 +1293,7 @@ def make_table_snp_map(ws, layout, end, tables=None, *,
     if chosen is None:
         result.problem = "cannot align numeric endpoints to the phase columns"
         return result
+    assert residual is not None
     # A fixed bp grouping can collapse distinct, very narrow plotted blocks
     # (e.g. Chr4 T). If a marker-rank fit is poor despite enough groups,
     # retry with progressively finer grouping. Use width residual only,
@@ -1305,7 +1310,7 @@ def make_table_snp_map(ws, layout, end, tables=None, *,
             trial, trial_envelopes, trial_residual = align_rp_windows(
                 ws, layout, end, finer_groups, lo, hi,
                 marker_positions=rank_positions, digit_width=digit_width)
-            if trial is not None and trial_residual < residual:
+            if trial is not None and trial_residual is not None and trial_residual < residual:
                 candidates, chosen, envelopes, residual = (
                     finer_groups, trial, trial_envelopes, trial_residual)
                 best_group_bp = tolerance
@@ -1347,7 +1352,11 @@ def make_table_snp_map(ws, layout, end, tables=None, *,
         finish = hi if i == n else bounds[i][0]-1
         col = layout.first_col+i
         if start <= finish:
-            result.cores.append(SNPCore(chromosome_number(ws.title), col, start, finish))
+            chromosome = chromosome_number(ws.title)
+            if chromosome is None:
+                result.problem = "worksheet has no autosomal chromosome number"
+                return result
+            result.cores.append(SNPCore(chromosome, col, start, finish))
         else:
             result.notes.append("{} has no stable core between the numeric RP windows; not scored.".format(
                 get_column_letter(col)))
@@ -1579,12 +1588,12 @@ def fit_snp_path(path_states, markers):
                       costs[0][:i] + costs[1][i:])
     if len(costs) != 3:
         raise ValueError("SNP gap fit supports at most two crossovers")
-    left = [pref[0][i] - pref[1][i] for i in range(n+1)]
-    right = [pref[1][i] + pref[2][-1] - pref[2][i] for i in range(n+1)]
+    left = [float(pref[0][i] - pref[1][i]) for i in range(n+1)]
+    right = [float(pref[1][i] + pref[2][-1] - pref[2][i]) for i in range(n+1)]
     for i in range(n+1):
         if i not in allowed:
             left[i] = right[i] = float("inf")
-    premin, sufmin = [], [0]*(n+1)
+    premin, sufmin = [], [0.0]*(n+1)
     for value in left:
         premin.append(min(value, premin[-1]) if premin else value)
     for i in range(n, -1, -1):
@@ -1984,6 +1993,7 @@ def check_open_workbook(wb, *, source_name="<open workbook>", name_col=None,
     if not usable:
         result.add("ERROR", "NO_AUTOSOMES", "", "", "No readable autosomal phase sheets.")
         return result
+    assert reference is not None
     palette = infer_palette(usable, result) if phase_assigned else None
     # A VP configuration may carry the same relationship map, so the
     # generator/CLI can use a single configuration file.
@@ -2074,6 +2084,7 @@ def check_open_workbook(wb, *, source_name="<open workbook>", name_col=None,
         result.stats.append(stats)
         ws = view.ws
         chrom = chromosome_number(ws.title)
+        assert chrom is not None
         tables = read_pairwise_segments(ws, layout.names)
         for problem in tables.problems:
             result.add("WARNING", "PAIRWISE_TABLE_INPUT", ws.title, "", problem)
@@ -2132,6 +2143,7 @@ def check_open_workbook(wb, *, source_name="<open workbook>", name_col=None,
         cousin_evidence = {}
         relative_evidence = {}
         if constraints and states is not None:
+            assert palette is not None
             pairs = [(name, cousin) for name in layout.names for cousin in constraints]
             cousin_tables = read_pairwise_segments(ws, layout.names, pairs=pairs)
             present_pairs = {pair for pair, _ in cousin_tables.present}

@@ -26,7 +26,7 @@ def marker(i, calls):
 
 def raw_book(path, rows):
     wb = Workbook()
-    wb.remove(wb.active)
+    wb.remove(wb.worksheets[0])
     for i, name in enumerate(("Diane", "Tom", "Ray")):
         sheet = wb.create_sheet(name)
         sheet.append(["rsid", "chromosome", "position", "result"])
@@ -111,7 +111,7 @@ class SNPTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
             wb = Workbook()
-            ws = wb.active
+            ws = wb.worksheets[0]
             ws.title = "Chr19"
             for i, name in enumerate(("Diane", "Tom", "Ray")):
                 ws.cell(11+3*i, 7, name)
@@ -150,7 +150,7 @@ class SNPTests(unittest.TestCase):
 class NumericTableTests(unittest.TestCase):
     def make_book(self, assigned=True):
         wb = Workbook()
-        ws = wb.active
+        ws = wb.worksheets[0]
         ws.title = "Chr19"
         names = ("Diane", "Tom", "Ray")
         for i, name in enumerate(names):
@@ -162,7 +162,8 @@ class NumericTableTests(unittest.TestCase):
                 colors = {"B": ("Billson", "7030A0"), "W": ("Whalen", "92D050"),
                           "K": ("Koran", "0070C0"), "S": ("Schumacher", "ED7D31")}
                 name,color = colors[label]
-                ws.cell(r,col).value = name if assigned else None
+                if assigned:
+                    ws.cell(r,col,name)
                 ws.cell(r,col).fill = PatternFill("solid", fgColor=color if assigned else
                                                  ("FF00FF" if r in (11,14,17) else "98FF00"))
         ws["H9"] = "Ray/Tom"
@@ -182,7 +183,7 @@ class NumericTableTests(unittest.TestCase):
 
     def test_automatic_map_and_cousin_exclusion(self):
         wb,names = self.make_book()
-        tables = read_pairwise_segments(wb.active,names)
+        tables = read_pairwise_segments(wb.worksheets[0],names)
         self.assertEqual(len(tables.segments),4)
         self.assertEqual(len(numeric_rp_windows(tables,0,0)[2]),1)
         result = check_open_workbook(wb,rp_group_bp=0,segment_join_bp=0,rp_pad_bp=10)
@@ -196,7 +197,7 @@ class NumericTableTests(unittest.TestCase):
             manual = {19:[SNPCore(19,8,110,180),SNPCore(19,9,220,280)]}
             result = check_open_workbook(wb,snp_map=manual)
             self.assertEqual(result.snp_maps,manual)
-            self.assertEqual(wb.active["H11"].value,"Billson")
+            self.assertEqual(wb.worksheets[0]["H11"].value,"Billson")
             wb.save(Path(tmp)/"after_check.xlsx")
 
     def test_unphased_in_memory_snp_checks(self):
@@ -209,13 +210,13 @@ class NumericTableTests(unittest.TestCase):
         self.assertEqual(result.stats[0].snp_incompatible,1)
         self.assertEqual(result.errors,0)
         self.assertTrue(any(issue.code=="SNP_INCOMPATIBLE" for issue in result.issues))
-        self.assertIsNone(wb.active["H11"].value)
+        self.assertIsNone(wb.worksheets[0]["H11"].value)
 
     def test_insufficient_endpoint_candidates(self):
         wb,names = self.make_book()
         # Endpoint grouping cannot arbitrarily drop a real boundary if
         # there are insufficient candidates: the map must remain unavailable.
-        ws = wb.active
+        ws = wb.worksheets[0]
         for col in (10,11,12,13,14,15):
             for r in (11,12,14,15,17,18):
                 ws.cell(r,col).fill = PatternFill("solid",fgColor="7030A0")

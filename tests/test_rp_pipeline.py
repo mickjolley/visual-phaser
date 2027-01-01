@@ -251,6 +251,7 @@ def test_gui_run_launches_latest_engine_with_saved_improved_config(
         glob=glob,
         subprocess=subprocess,
         RunLog=RunLog,
+        LoggedPopen=subprocess.Popen,
 
         platform=SimpleNamespace(
             system=lambda: (

@@ -186,7 +186,10 @@ def _load_map_series(archive_path, series):
             for member in archive:
                 name = Path(member.name).name
                 if member.isfile() and name in names:
-                    with archive.extractfile(member) as stream:
+                    stream = archive.extractfile(member)
+                    if stream is None:
+                        raise ValueError(f'Cannot read map archive member: {member.name}')
+                    with stream:
                         read_map(BytesIO(stream.read()), names[name])
     if len(maps) != 22:
         raise ValueError(f'Missing {series} maps: {sorted(set(range(1, 23))-set(maps))}')

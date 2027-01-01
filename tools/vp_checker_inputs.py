@@ -108,7 +108,7 @@ class CousinScanner:
         self.maps = {}
         for chrom, frame in genetic_map.groupby("Chromosome"):
             ordered = frame.sort_values("Position")
-            self.maps[int(chrom)] = (ordered.Position.to_numpy(), ordered.cM.to_numpy())
+            self.maps[int(str(chrom))] = (ordered.Position.to_numpy(), ordered.cM.to_numpy())
         self.min_cm = max(float(engine.HIR_CUTOFF), minimum_cm)
         self.min_snps = max(int(engine.HIR_SNP_MIN), minimum_snps)
         self.validated = {}

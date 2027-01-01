@@ -5,6 +5,7 @@ chromosome-wide evidence/anchor policy are deliberately unchanged.
 """
 from dataclasses import dataclass
 from pathlib import Path
+from typing import List, Optional
 import tarfile
 
 import numpy as np
@@ -164,9 +165,9 @@ def build_transition_priors(chromosome, candidates, genotypes, domain, prior, br
     output = {}
     for record in candidate_brackets(candidates, genotypes, domain, bridges):
         weights = [1.0, 1.0]
-        distances = [None, None]
-        probabilities = [None, None]
-        effective = [None, None]
+        distances: List[Optional[float]] = [None, None]
+        probabilities: List[Optional[float]] = [None, None]
+        effective: List[Optional[float]] = [None, None]
         status = 'missing_bracket'
         if record['bracket'] is not None:
             a, b = record['bracket']
