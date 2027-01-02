@@ -863,7 +863,7 @@ class VPCheckerBoaFrame(wx.Frame):
               label='Export aligned alternative tabs (one XLSX per chromosome)',
               name='comparisonCheck', parent=self.operationPanel,
               pos=wx.Point(3, 158), size=wx.Size(1024, 25), style=0)
-        self.comparisonCheck.SetToolTip('Export one review XLSX per chromosome beside the report.\nCurrent and alternative tabs use two rows per person, matching sizes and metrics below; black labels stay fixed.\nIncludes worse-scoring comparisons. Adds a separate search even if report hypotheses are off; available for assigned workbooks.')
+        self.comparisonCheck.SetToolTip('Export one review XLSX per chromosome beside the report.\nAligned tabs show two rows per person and metrics below; black labels stay fixed.\nShow score increases up to +5, or +2 if that chromosome has an improvement; all improvements and ties stay visible.\nAdds a separate search even if report hypotheses are off; available for assigned workbooks.')
         self.comparisonCheck.SetValue(False)
 
         self.layoutPanel = wx.ScrolledWindow(id=wxID_VPCHECKERBOAFRAMELAYOUTPANEL,

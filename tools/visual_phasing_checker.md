@@ -67,7 +67,12 @@ of a proposed internal-switch path. This differs from the ordinary diagnostic
 search, which can flag that an anchor would need independent review. The export
 uses the existing evaluator, evidence, transition priors and bounded 0/1/2
 internal-track-change search. It evaluates all mapped blocks and includes
-worse-scoring comparisons, clearly labeled. One representative of each family's
+worse-scoring comparisons within the display cutoff, clearly labeled. The cutoff
+is **+5 over each block's H0 score**, reduced to **+2 for the entire chromosome
+if any alternative has a negative increase**. All improvements and ties remain
+visible. The Read me sheet records the applied cutoff and hidden-example count;
+filtering affects the exported tabs/index/display grid only, not inference or
+the ordinary report. One representative of each family's
 equally scoring paths is displayed; the tie count remains visible. H0 means
 retain/best completion when cells are blank, and proposed completions remain
 review-only.

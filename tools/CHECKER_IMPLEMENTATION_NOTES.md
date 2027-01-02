@@ -139,3 +139,12 @@ dimensions/typography and preservation of every listed black anchor. Chr7 has
 The source SHA-256 remains unchanged. Findings returned the expected exit 1;
 there was no processing failure. Private outputs and the validation receipt are
 under `local-output/comparison-live-validation/`, including `validation.json`.
+
+Comparison display now retains score increases up to +5 over each block's H0,
+or +2 across a chromosome when any candidate has a negative increase. All
+improvements and ties remain visible. Filtering precedes display-grid creation;
+the full planned search and normal reports are unchanged. The Read me sheet
+records the threshold and hidden count. Cutoff boundaries, cross-block H0
+baselines and actual tab/index omission have regression coverage. Applying this
+policy to the prior Chr7 export retains 4 alternatives and hides 24; the original
+unfiltered workbook is preserved.

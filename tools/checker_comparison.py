@@ -89,6 +89,13 @@ def _candidates(plan):
                                                 item[0].start, item[1].family))
 
 
+def _filter_candidates(candidates):
+    """Limit worse-scoring display examples per chromosome, relative to H0."""
+    increases = [h.metrics.cost - _base(r).metrics.cost for r, h in candidates]
+    cutoff = 2 if any(delta < -1e-8 for delta in increases) else 5
+    return [item for item, delta in zip(candidates, increases) if delta <= cutoff + 1e-8], cutoff
+
+
 def _grid(plan, candidates):
     """One shared schematic grid, including every displayed internal switch."""
     by_column = {r.column: r for r in plan.reviews}
@@ -289,14 +296,16 @@ def make_comparison_workbook(plan, metadata):
     wb = Workbook()
     guide = wb.worksheets[0]
     guide.title = 'Read me'
-    candidates = _candidates(plan)
+    all_candidates = _candidates(plan)
+    candidates, cutoff = _filter_candidates(all_candidates)
     grid = _grid(plan, candidates)
     anchors = sum(c['anchor'] for col in plan.columns for c in col['cells'])
     notes = ['{}: anchor-constrained comparison'.format(plan.sheet),
              'Source: ' + str(metadata.get('source', '<programmatic workbook>')),
              'Run ID: ' + str(metadata.get('run_id') or 'programmatic export'),
-             '{} original black-label cells locked; {} mapped block reviews; {} local family examples.'.format(anchors, len(plan.reviews), len(candidates)),
-             'One tab per tested local family optimum, including worse-scoring examples. These are competing local scenarios; do not combine them without a joint check.',
+             '{} original black-label cells locked; {} mapped block reviews; {} local family examples shown; {} hidden by score cutoff.'.format(anchors, len(plan.reviews), len(candidates), len(all_candidates)-len(candidates)),
+             'Display cutoff: score increase over each block H0 <= +{}. Use +5 normally, or +2 if this chromosome has any negative increase. All improvements and ties are retained; scores are not probabilities.'.format(cutoff),
+             'One tab per retained local family optimum. These are competing local scenarios; do not combine them without a joint check.',
              'Black labels are treated as hard constraints. Their known-relative evidence / Q-Scores are not independently reverified by reading the font.',
              'Each scenario changes one mapped block; adjacent mapped current assignments are fixed. This export does not perform a joint whole-chromosome optimization.',
              'Existing evidence, transition priors, finite candidate grid and 0/1/2 internal-change search are reused. Scores are not confidence probabilities.',
@@ -337,7 +346,10 @@ def make_comparison_workbook(plan, metadata):
         index.cell(index.max_row, 1).hyperlink = "#'{}'!A1".format(title)
         index.cell(index.max_row, 1).style = 'Hyperlink'
     if not candidates:
-        index.append(['No permitted alternative family in the evaluated state space. See Read me for skipped comparisons.'])
+        if all_candidates:
+            index.append(['No alternatives within the +{} score cutoff; {} examples hidden. See Read me.'.format(cutoff, len(all_candidates))])
+        else:
+            index.append(['No permitted alternative family in the evaluated state space. See Read me for skipped comparisons.'])
     for c, width in enumerate((28, 14, 36, 26, 18, 18, 44), 1):
         index.column_dimensions[get_column_letter(c)].width = width
     index.auto_filter.ref = index.dimensions

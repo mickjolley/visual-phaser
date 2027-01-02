@@ -2,18 +2,67 @@
 import hashlib
 import json
 from pathlib import Path
+from types import SimpleNamespace
+from dataclasses import replace
 
 import pytest
 from openpyxl import load_workbook
 from openpyxl.styles import Font
 from openpyxl.utils import get_column_letter
 
-from tools.checker_comparison import make_comparison_workbook, write_comparison_workbooks
+from tools.checker_comparison import make_comparison_workbook, write_comparison_workbooks, _filter_candidates
 from tools.checker_options import CheckerRunOptions, comparison_directory, defaults, load_profile, save_profile
 from tools.visual_phasing_checker import SNPCore, check_open_workbook, check_workbook
 from test_workbook_refinement import make_book, MAPPING
 from test_correction_hypotheses import assign
 from test_cousin_constraints import isolated_book, add_table
+
+
+@pytest.mark.parametrize('deltas,expected,cutoff', [
+    ([0, 2, 4.999, 5, 5.001, 10], [0, 2, 4.999, 5], 5),
+    ([-10, -1, 0, 1, 2, 2.001, 5], [-10, -1, 0, 1, 2], 2),
+    ([0, 5.001, 100], [0], 5),
+    ([6, 100], [], 5),
+    ([], [], 5),
+])
+def test_chromosome_cutoff_uses_score_increase_and_keeps_improvements(deltas, expected, cutoff):
+    candidates = []
+    # Different H0 scores ensure the policy uses increases within each block,
+    # while an improvement in either block tightens the whole chromosome.
+    for i, delta in enumerate(deltas):
+        baseline = 10 if i % 2 else 100
+        base = SimpleNamespace(family='H0 Retain / complete', metrics=SimpleNamespace(cost=baseline))
+        h = SimpleNamespace(family='H1 Change one assignment', metrics=SimpleNamespace(cost=baseline+delta))
+        candidates.append((SimpleNamespace(hypotheses=(base,h)),h))
+    shown, actual_cutoff = _filter_candidates(candidates)
+    assert actual_cutoff == cutoff
+    assert [h.metrics.cost-r.hypotheses[0].metrics.cost for r,h in shown] == pytest.approx(expected)
+
+
+@pytest.mark.parametrize('has_improvement,expected_count,cutoff', [(False,4,5),(True,2,2)])
+def test_export_omits_filtered_tabs_and_explains_cutoff(has_improvement, expected_count, cutoff):
+    wb = make_book()
+    assign(wb['Chr19'],9,('Billson','Koran','Whalen','Schumacher','Whalen','Koran'))
+    result = check(wb)
+    plan = result.comparison_sheets[0]
+    review = next(r for r in plan.reviews if r.column == 'I')
+    base = next(h for h in review.hypotheses if h.family.startswith('H0'))
+    template = next(h for h in review.hypotheses if not h.family.startswith('H0'))
+    base = replace(base, metrics=replace(base.metrics,cost=10))
+    deltas = [-1 if has_improvement else 1,2,2.01,5,5.01]
+    hypotheses = [base] + [replace(template, family='H{} example'.format(i+1),
+                                  metrics=replace(template.metrics,cost=10+delta))
+                           for i,delta in enumerate(deltas)]
+    plan = replace(plan,reviews=[replace(review,hypotheses=tuple(hypotheses))])
+    out = make_comparison_workbook(plan,result.report_metadata)
+    assert len([s for s in out if s.title.startswith('Alt ')]) == expected_count
+    assert out['Alternatives'].max_row == expected_count+1
+    assert all(row[3] <= cutoff+1e-8 for row in out['Alternatives'].iter_rows(min_row=2,values_only=True))
+    text = '\n'.join(str(row[0]) for row in out['Read me'].iter_rows(values_only=True))
+    assert 'H0 <= +{}'.format(cutoff) in text
+    assert '{} hidden by score cutoff'.format(5-expected_count) in text
+    out.close()
+    wb.close()
 
 
 def check(wb, **kwargs):
