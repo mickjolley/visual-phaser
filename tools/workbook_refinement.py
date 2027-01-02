@@ -374,7 +374,7 @@ def plan_sheet(view, layout, end, palette, cores, tables, markers, states, resul
                     continue
                 fills.append(Fill(ws.title,cell.coordinate,label,proposed,donors[proposed],gap))
                 result.add('INFO','REFINE_FILL',ws.title,cell.coordinate,
-                    '{} {}: provisional {!r} in output copy (minimum score margin {:.3f}).'.format(name,side,label,gap))
+                    '{} {}: permitted provisional blank fill {!r}; written only when a new copy is requested (minimum score margin {:.3f}).'.format(name,side,label,gap))
         # If a fully assigned core has a cluster of incompatible raw calls,
         # compare every one-track switch and returning two-switch excursion
         # against the BEST constant genotype fit, not just the current phase.

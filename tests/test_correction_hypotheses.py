@@ -136,7 +136,7 @@ class CorrectionTests(unittest.TestCase):
         result.correction_reviews=[small,substantial]
         major,other,unresolved=_action_rows(result.correction_reviews)
         self.assertEqual([x[0].sheet for x in major],['Chr16','Chr2'])
-        report=format_check_report(result,'markdown')
+        report=format_check_report(result,'legacy-markdown')
         front,details=report.split('## All reviewed blocks (chromosome order)',1)
         self.assertIn('raw 371 → 0 / 1,860 loci',front)
         self.assertIn('black-font anchor would change',front)
@@ -157,7 +157,7 @@ class CorrectionTests(unittest.TestCase):
         alt=replace(h2,metrics=replace(h2.metrics,raw_calls=0,fir_conflicts=0,cost=11.30),
                     high_confidence=True)
         result.correction_reviews=[replace(r,marker_count=192,hypotheses=(first,alt,base))]
-        front=format_check_report(result,'markdown').split('## All reviewed blocks',1)[0]
+        front=format_check_report(result,'legacy-markdown').split('## All reviewed blocks',1)[0]
         self.assertIn('H2 alternative',front)
         self.assertIn('FIR 4 → 4',front)
         self.assertIn('FIR 4 → 0',front)

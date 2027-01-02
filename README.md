@@ -1,5 +1,9 @@
 # visual-phaser
 
+[Workbook checker GUI and prioritized reports](tools/visual_phasing_checker.md):
+run `python VP_Checker_GUI.py`, select a previously generated XLSX workbook,
+and check/refine a separate copy. Original DNA and known-cousin inputs are optional.
+
 `pyrightconfig.json` keeps Pylance/Pyright basic type checking enabled for the
 application, tools, and tests. Generated files and scratch scripts in
 `local-output/` are excluded from workspace analysis. Run `pyright` from the

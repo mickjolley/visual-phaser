@@ -2,8 +2,156 @@
 
 **Technical description and user guide**  
 Companion module: `visual_phasing_checker.py`  
-Revision: correction-hypothesis review, 29 December 2026
+Revision: prioritized reports and checker GUI, 1 January 2027
 Related project: [Visual Phaser — mickjolley/visual-phaser](https://github.com/mickjolley/visual-phaser)
+
+## Quick start: checker GUI
+
+From the repository root, with the existing dependencies and wxPython installed:
+
+```cmd
+python VP_Checker_GUI.py
+```
+
+Generate a workbook with `VP_Config_GUI.py`, make your independently supported
+grandparent assignments, then select that saved workbook in the checker. The
+default operation creates a separate refined XLSX and a Markdown report. Leave
+the optional DNA source on **Workbook only** to use saved sibling/cousin tables.
+No cousin files, raw-genotype XLSX or prepared coordinate CSV are required.
+Black-font named assignments are factual anchors; white-font assignments are
+provisional. Unknown font colors are not treated as factual anchors.
+
+The five tabs cover files/output, operation, layout/RP coordinates, SNP/relative
+evidence, and inference/report settings. Layout fields are blank for automatic
+discovery. Blank output-folder defaults to the input directory. Automatic names
+receive numeric suffixes on repeated runs. A custom workbook filename must be
+new. Input/output aliases, including Windows case variants and hard links, are
+checked; reports, maps, workbooks and all inputs must have distinct paths.
+
+Choose **Check only / report only** for completion suggestions without any XLSX
+write. **Newly generated unassigned workbook** corresponds to `--unphased` and
+also produces no XLSX. Numeric, image and hypothesis checks can be selected
+independently. `--no-hypotheses` skips the local correction search; it does not
+disable the established conservative completion planner.
+
+Optional evidence choices are original files from a selected VP config, an
+explicit original-DNA directory, or a legacy raw-genotype XLSX. A missing
+configured DNA directory is a run error, not a silent workbook-only fallback.
+When Workbook only is selected with a VP config, the GUI passes `--config-only`:
+configured relationships and scanner parameters can be read without implicitly
+loading DNA. An explicit DNA directory overrides the config's DNA directory.
+Relative paths *inside* a VP config keep the adapter's existing process-working-
+directory semantics; the GUI launches from the repository root. Prefer absolute
+DNA/map paths in configs. Config files are executable Python: only select a
+trusted local config. Execution happens at Run time in the checker subprocess;
+profile loading, saving, and path previews never execute a config.
+
+Run streams batched output and persists a separate timestamped `RunLog` beside
+the report. Stop and close-while-running use `vp_process_control.stop_process_tree`.
+Exit 1 means **Completed with findings**; exit 2 or an unexpected status means
+failure. Cancellation is separate. Only files confirmed for the current successful
+run enable the Open buttons. Failed/cancelled partial files are not offered as
+results. No progress percentage is invented. Open uses the OS registered viewer;
+Excel/LibreOffice is not needed to run the checks.
+
+### Profiles and maintenance
+
+File → Load/Save checker profile uses a separate versioned JSON file, normally
+`VP_Checker_Config.json`. Personal profiles matching `VP_Checker_Config*.json`
+are ignored by Git. Schema: `{"version": 1, "options": {"input": "...", "log": "..."}}`.
+Option keys are CLI parser destination names, such as `check_only`, `rp_axis`,
+`refine_transition_mode` and `config_only`. Profiles contain paths/preferences,
+never genotype data. Missing old keys use real CLI defaults; unknown keys,
+unsupported schema versions and invalid bounds are rejected. Relative profile
+paths resolve from the profile directory; saved paths are absolute. Restore
+advanced defaults leaves filenames, inputs and the selected operation intact.
+The generator's `VP_configV1.py` is never modified by this GUI.
+
+The static frame follows `VP_Config_GUI.py`: `#Boa:Frame:VPCheckerBoaFrame`,
+`create(parent)`, named `wx.NewIdRef()` collections, `_init_ctrls`, `_init_utils`,
+`_init_sizers`, explicit collection methods and explicit event bindings. Generated
+methods have `# generated method, don't edit` and the template's indentation and
+blank-line conventions. Keep business logic outside those methods; do not run an
+autoformatter over them. No app/frame/subprocess starts at import time.
+
+**Manual Boa Designer round-trip remains pending.** Native wx construction and
+static source checks do not establish designer compatibility. On the user's
+patched Windows Boa installation:
+
+1. Open `VP_Checker_GUI.py` in Frame Designer. Inspect all five pages, parents,
+   menus, sizers, Run/Stop controls and labels at the normal Windows scaling.
+2. Save without changing controls and run `git diff -- VP_Checker_GUI.py`.
+   Verify no control reconstruction/deletion, ID-count errors, generated-method
+   whitespace damage or unrelated edits.
+3. Make one harmless label edit in Designer, save, inspect the diff, and launch
+   `python VP_Checker_GUI.py`. Restore that label through Designer afterward.
+4. Perform a workbook-only live run; verify findings status, report/workbook/folder
+   opening, paths with spaces/non-ASCII characters, profile round trip, Stop,
+   close during execution and rerun. Open the refined XLSX in Excel/Calc and
+   visually verify images, styles, unchanged populated cells and RP positions.
+
+### Prioritized reporting and library integration
+
+The Markdown report and selected plain-text report use five sections: direct
+entry problems, missing information, RP placement candidates, admissible
+alternatives, and remaining technical findings. Factual-anchor verification is
+separate from ordinary corrections. See the synthetic
+[example report](../tests/fixtures/checker_priority_example.md).
+Action IDs link related evidence; raw `CheckResult.issues` and complete hypothesis
+objects remain available. A definite contradiction does not establish which
+entry to repair. Incomplete evidence, ties, uncertain mapping and truncated
+searches remain explicit. No cost margin is converted into a probability.
+An RP label belongs to the **right edge** of its block; a blank label there is
+different from a missing boundary inside a block. Internal proposals show
+evidence windows, never invented Excel columns or exact crossover coordinates.
+Absence of an accepted match/FIR is not proof of NIR, and a cousin endpoint is
+not sufficient evidence of a missing RP.
+
+The default CLI is unchanged in operation:
+
+```cmd
+python tools/visual_phasing_checker.py --input "family.xlsx"
+python tools/visual_phasing_checker.py --input "family.xlsx" --check-only --report "review.md"
+python tools/visual_phasing_checker.py --input "family.xlsx" --unphased --report "new-workbook.md"
+python tools/visual_phasing_checker.py --input "family.xlsx" --vp-config VP_configV1.py --config-only --check-only
+```
+
+Reports are no longer silently replaced; existing report names receive a suffix.
+Explicit map exports and workbook outputs must be new. Output directories are
+created after validation. `--report-format text` selects the prioritized plain
+text rendering. Explicit `legacy-text` and `legacy-markdown` retain the earlier
+diagnostic formats, including unfiltered hypothesis audit data. For compatibility,
+`format_check_report(result)` without a format still returns legacy text; request
+`format="markdown"` or `format="text"` for the new presentation.
+
+Future generators can invoke the saved-workbook API directly, without wx or a
+subprocess. The existing default `refine=False` semantics remain unchanged;
+`plan_suggestions=True` explicitly enables the same conservative planner for a
+report-only call. `completion_suggestions` holds those permitted fills;
+`refinement_edits` remains empty unless `refine=True` was requested.
+
+```python
+from pathlib import Path
+from tools.visual_phasing_checker import check_workbook, write_check_report
+from tools.workbook_refinement import write_refined_copy
+
+source = Path("family.xlsx").resolve()
+result = check_workbook(source, plan_suggestions=True, evaluate_hypotheses=True)
+write_check_report(result, log="family-check.md", format="markdown")
+
+# Optional separate analysis/write step; output must be a new path.
+planned = check_workbook(source, refine=True, evaluate_hypotheses=True)
+output = source.with_name(source.stem + "_review-copy.xlsx")
+write_refined_copy(source, output, planned.refinement_edits)
+planned.report_metadata.update(output=str(output), operation="refined copy",
+                               applied_fills=len(planned.refinement_edits))
+write_check_report(planned, log="family-copy-check.md", format="markdown")
+```
+
+The reporter is pure presentation and does not reopen the workbook, re-score
+paths, infer replacements or mutate result evidence. Existing refinement,
+cousin matching, transition costs and safe ZIP-copy writing remain authoritative.
+The older detailed sections below describe those established algorithms.
 
 ## 1. Purpose
 
@@ -216,10 +364,13 @@ not merely the RP preference or a missing match. Gain is not a probability:
 longer cores and denser SNP coverage can produce larger scores. Repeated
 markers and overlapping comparisons are correlated.
 
-#### Markdown report and API
+#### Legacy Markdown audit report and API
 
-The report begins with an **action-oriented summary** rather than requiring
-the reader to search all detailed hypotheses:
+The explicitly selected `--report-format legacy-markdown` retains the earlier
+**action-oriented summary** described below, including its historical triage
+thresholds and unfiltered audit tables. It is not the default prioritized report;
+the current five-section presentation is described in Quick start and §8.1.
+The legacy summary orders scored investigations as follows:
 
 1. Priority investigations: a proposed path removes at least 10 minimum
    incompatible raw calls and at least half of the unchanged path's calls,
@@ -274,6 +425,7 @@ result = check_workbook(
     output_workbook_path,
     evaluate_hypotheses=True,
     refine=False,     # analysis only
+    plan_suggestions=True,  # same conservative planner, no writable edits
 )
 write_check_report(result, log="check_result.md")
 for review in result.correction_reviews:
@@ -1074,8 +1226,8 @@ The normal checker remains independent of raw genotype files. The source is Pyth
 | Option | Default | Purpose |
 |---|---|---|
 | `--input PATH` | Required | Path of the XLSX workbook. |
-| `--report PATH` / `--log PATH` | `check_result.md` | UTF-8 Markdown report; .log/.txt select legacy text. Overwritten on each run. |
-| `--report-format markdown/text` | inferred from suffix | Override report formatting. |
+| `--report PATH` / `--log PATH` | `check_result.md` | UTF-8 report; .log/.txt select prioritized text. Existing report names receive a numeric suffix. |
+| `--report-format markdown/text/legacy-text/legacy-markdown` | inferred from suffix | Select prioritized or explicit legacy/audit rendering. |
 | `--no-hypotheses` | off | Skip local correction-hypothesis evaluation; retain ordinary checks and existing refinement. |
 | `--no-images` | Off | Disable the graphic-based layer. |
 | `--strict` | Off | Return a failure status on warnings as well as errors. |
@@ -1089,6 +1241,11 @@ The normal checker remains independent of raw genotype files. The source is Pyth
 | `--raw-snps PATH` | Off | Optional legacy XLSX format; use original VP files or in-memory genotype data instead. |
 | `--dna-dir PATH` | Off | Directory of original VP DNA files; invokes the existing VP DNA loader. |
 | `--vp-config PATH` | Off | VP config for original DNA directory, cousin relationships and scanner settings. |
+| `--config-only` | Off | Use selected config parameters/relationships without implicitly loading DNA. Explicit `--dna-dir` still takes precedence. |
+| `--output PATH` | INPUT_refined.xlsx, unique suffix | New workbook with permitted blank fills only. |
+| `--check-only` | Off | Suggest fills and review repairs without writing an XLSX. |
+| `--refine-transition-mode` | bherer_sex_specific | Existing fixed/sex-average/sex-specific crossover prior. |
+| `--refine-bherer-map PATH` | Shipped archive | Optional map archive override. |
 | `--cousin-constraints PATH` | Off | JSON mapping cousin names to a GP label or list of alternatives. Overrides config. |
 | `--cousin-min-cm FLOAT` | 7.0 | Minimum cousin segment length; newly detected segments also respect stricter configured VP thresholds. |
 | `--cousin-min-snps N` | 200 | Minimum SNP count for accepted cousin evidence. |
@@ -1146,14 +1303,23 @@ Information-only notices do not count as errors or warnings. Exit code 0 is not 
 
 ### 8.1 Report structure
 
-The output contains:
+After brief source/evidence/output metadata, the default report contains:
 
-1. Workbook path and analysis mode (including graphics enabled/disabled).
-2. Detected reference layout and sibling rows.
-3. Inferred four-color grandparent palette.
-4. Per-chromosome coverage and finding counts.
-5. Individual findings, including severity, short diagnostic code, worksheet, cell or boundary, and explanation.
-6. Aggregate error and warning counts and an overall result.
+1. **Correct these first:** direct entry/layout contradictions and trusted RP-owner
+   disagreement, with a separate factual-anchor verification subsection.
+2. **Fill missing information:** planned/written blanks, review-only missing RP
+   labels at existing boundaries, alternatives and grouped unresolved blanks.
+3. **Suggested RP placement refinements:** evidence-backed candidate windows,
+   ownership/coordinate limitations and specific investigation instructions.
+4. **Alternative hypotheses:** H0 plus admissible improvements/ties. Inferior
+   candidates and anchor-changing paths remain in the full API/legacy audit.
+5. **Remaining findings and technical details:** independent numeric/graphic/raw
+   conflicts, ignored scope, coverage, thresholds, notes and search limitations.
+
+Locations sort by numeric chromosome and Excel column (Z before AA). Related
+observations share an action ID; consumed direct findings are not repeated as
+duplicate actions. The complete diagnostic codes/counts remain in the API and
+legacy output. The following statistics are available there and in coverage:
 
 A normal scan produces a line like:
 
@@ -1588,11 +1754,11 @@ The following remain possible future enhancements:
 3. A sex-aware X-chromosome analyzer.
 4. Extend the implemented numeric-table and optional raw SNP triplet modes to additional siblings and unconstrained RP discovery.
 5. Export authoritative RP-coordinate bounds directly from the generator’s SNP/pixel axis, replacing provisional numeric alignment.
-6. A multi-sibling transition solver that uses all pairwise observations to propose missing RP candidates, including event confidence and alternative solutions.
-7. Use of cousin-segment and triangulation evidence to validate absolute grandparent identity.
+6. Independent validation and calibration of the existing multi-sibling/internal-RP review models, beyond their current heuristic cost margins.
+7. Independently established triangulation evidence beyond the existing interval-specific cousin constraints and conditional shared-side evidence.
 8. Unit-test fixtures for additional image formats, themes, and workbooks saved by Excel 2010 and LibreOffice.
 9. JSON/CSV reports, persistent review decisions and regression comparison of successive workbook revisions.
-10. Optional, explicitly authorized repair suggestions or edits, with a separate output workbook and a detailed change audit.
+10. Persistent user approval and review history for proposed populated-cell/RP changes; current automatic output remains limited to permitted blank fills in a new workbook.
 
 ---
 

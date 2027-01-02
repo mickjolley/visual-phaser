@@ -95,6 +95,7 @@ class Issue:
     sheet: str
     location: str
     message: str
+    evidence: dict = field(default_factory=dict)
 
     def line(self):
         location = " ".join(s for s in (self.sheet, self.location) if s)
@@ -129,9 +130,13 @@ class CheckResult:
     cousin_evidence: dict = field(default_factory=dict)
     cousin_relative_evidence: dict = field(default_factory=dict)
     correction_reviews: list = field(default_factory=list)
+    completion_suggestions: list = field(default_factory=list)
+    report_cells: dict = field(default_factory=dict)
+    report_metadata: dict = field(default_factory=dict)
+    ignored_boundaries: list = field(default_factory=list)
 
-    def add(self, level, code, sheet, location, message):
-        self.issues.append(Issue(level, code, sheet, location, message))
+    def add(self, level, code, sheet, location, message, **evidence):
+        self.issues.append(Issue(level, code, sheet, location, message, evidence))
 
     @property
     def errors(self):
@@ -426,6 +431,10 @@ def parse_rp(value, names):
 def validate_assignments(view, layout, end, palette, result):
     """Return valid color states; use None for ambiguous/unassigned cells."""
     ws = view.ws
+    try:
+        from .workbook_refinement import font_confidence
+    except ImportError:
+        from workbook_refinement import font_confidence
     known_colors = set(palette.labels)
     by_label = {v: k for k, v in palette.labels.items()}
     states = {}
@@ -449,6 +458,13 @@ def validate_assignments(view, layout, end, palette, result):
             location = cell.coordinate
             state = None
             key = (row, cell.coordinate)
+            facts = dict(sibling=name, side=side, column=col, row=row,
+                         current=clean(cell.value), color=color,
+                         anchor=bool(label in by_label and font_confidence(cell, view.theme) == 'high'),
+                         blank=not clean(cell.value),
+                         proposed=palette.originals.get(palette.labels.get(color, ''), ''),
+                         alternatives=tuple(sorted(palette.originals[palette.labels[c]] for c in palette.sides[side])))
+            result.report_cells[(ws.title, location)] = facts
             if (row, col) in invalid_merge:
                 states[(name, side, col)] = None
                 continue
@@ -458,7 +474,7 @@ def validate_assignments(view, layout, end, palette, result):
                 if marker not in reported:
                     reported.add(marker)
                     result.add(level, code, ws.title, location,
-                               "{} {}: {}".format(name, side, message))
+                               "{} {}: {}".format(name, side, message), **facts)
 
             if color not in known_colors:
                 finding("ERROR" if label in by_label else "WARNING",
@@ -498,6 +514,7 @@ def check_boundaries(view, layout, end, states, result, stats):
         location = "{} -> {}".format(mark.coordinate, cell_address(col + 1, layout.rp_row))
         if IGNORE.fullmatch(raw) or IGNORE.fullmatch(clean(ws.cell(layout.rp_row + 1, col).value)):
             stats.ignored += 1
+            result.ignored_boundaries.append((ws.title, mark.coordinate, col))
             continue
         stats.boundaries += 1
         expected, problem = parse_rp(raw, layout.names)
@@ -515,14 +532,20 @@ def check_boundaries(view, layout, end, states, result, stats):
             n, s, cell_address(col, next(r for nn, ss, r in layout.tracks if nn == n and ss == s)),
             cell_address(col + 1, next(r for nn, ss, r in layout.tracks if nn == n and ss == s)))
             for n, s in changed)
-        if problem:
-            result.add("ERROR", "INVALID_RP", ws.title, location, problem)
-            continue
         actual = {name for name, _ in changed}
+        trusted = not unknown and all(
+            result.report_cells.get((ws.title, view.cell(row, c).coordinate), {}).get('anchor', False)
+            for _, _, row in layout.tracks for c in (col, col + 1))
+        facts = dict(column=col, boundary_cell=mark.coordinate, owners=tuple(sorted(actual)),
+                     expected_owners=tuple(sorted(expected)), changed_tracks=tuple(changed),
+                     trusted=trusted, incomplete=bool(unknown), current=raw)
+        if problem:
+            result.add("ERROR", "INVALID_RP", ws.title, location, problem, **facts)
+            continue
         if actual - expected:
             result.add("ERROR", "UNMARKED_SWITCH" if not expected else "RP_WRONG_SIBLING",
                        ws.title, location,
-                       "RP={!r}; observed switch(es): {}.".format(raw, desc))
+                       "RP={!r}; observed switch(es): {}.".format(raw, desc), **facts)
         for name in sorted(expected - actual):
             if not any(n == name for n, _ in unknown):
                 result.add("WARNING", "RP_WITHOUT_SWITCH", ws.title, location,
@@ -1875,7 +1898,7 @@ def check_workbook(path, **options):
         warnings.filterwarnings("ignore", message="wmf image format is not supported.*")
         wb = load_workbook(str(path), data_only=True, read_only=False)
     try:
-        return check_open_workbook(wb, source_name=str(path), **options)
+        return check_open_workbook(wb, source_name=str(Path(path).resolve()), **options)
     finally:
         wb.close()
 
@@ -1890,13 +1913,17 @@ def check_open_workbook(wb, *, source_name="<open workbook>", name_col=None,
                         rp_group_bp=400000, segment_join_bp=100000, rp_pad_bp=100000,
                         rp_axis="auto", phase_assigned=True, check_tables=True, refine=False,
                         refinement_transition_mode="bherer_sex_specific",
-                        refinement_bherer_map=None, evaluate_hypotheses=None):
+                        refinement_bherer_map=None, evaluate_hypotheses=None,
+                        plan_suggestions=False, config_only=False):
     """Core API for Visual Phaser and the CLI. Returns CheckResult.
 
     The caller owns wb and all genotype inputs. No save, close, printing, or
     report creation is performed. Use phase_assigned=False on a newly generated
     unassigned workbook; no four-grandparent labels are assumed in that mode.
     Numeric table mapping is automatic; snp_map can override mapped chromosomes.
+    plan_suggestions=True computes permitted completions without adding writable
+    refinement_edits unless refine=True. config_only=True suppresses implicit DNA
+    loading from the VP config; an explicit dna_dir still takes precedence.
     Optional cousin_constraints maps known cousin names to a GP label, a list
     of alternatives, or a mapping with grandparents, interval overrides and
     a relative-overlap setting. Read saved positive VP tables first, otherwise reuse VP's
@@ -1922,6 +1949,19 @@ def check_open_workbook(wb, *, source_name="<open workbook>", name_col=None,
     manual = (validate_snp_map(snp_map) if isinstance(snp_map, Mapping)
               else load_snp_map(snp_map) if snp_map is not None else {})
     result = CheckResult()
+    result.report_metadata.update(source=source_name, operation='plan refined copy' if refine else 'report only',
+        output=None, applied_fills=0, transition_mode=refinement_transition_mode,
+        evidence=dict(raw_snps=str(raw_snps) if raw_snps else None,
+                      dna_dir=str(dna_dir) if dna_dir else None,
+                      vp_config=str(vp_config) if vp_config else None, config_only=config_only,
+                      raw_genotypes=raw_genotypes is not None, cousins=bool(cousin_constraints),
+                      numeric_tables=check_tables, graphics=check_images))
+    result.report_metadata.update(
+        map_archive=str(refinement_bherer_map or 'shipped Build 37 archive'),
+        thresholds=dict(snp_cluster_bp=snp_cluster_bp, snp_min_cluster=snp_min_cluster,
+                        cousin_min_cm=cousin_min_cm, cousin_min_snps=cousin_min_snps,
+                        rp_group_bp=rp_group_bp, segment_join_bp=segment_join_bp,
+                        rp_pad_bp=rp_pad_bp, rp_axis=rp_axis))
     result.notes = ["VISUAL PHASING CONSISTENCY CHECK", "=" * 78,
                     "Workbook: {}".format(source_name),
                     "Read-only; RP markers refer to the right edge of each block.",
@@ -1994,7 +2034,19 @@ def check_open_workbook(wb, *, source_name="<open workbook>", name_col=None,
         result.add("ERROR", "NO_AUTOSOMES", "", "", "No readable autosomal phase sheets.")
         return result
     assert reference is not None
+    result.report_metadata['layouts'] = {
+        view.ws.title: dict(first=layout.first_col, end=end, rp_row=layout.rp_row,
+                            tracks=tuple(layout.tracks)) for view, layout, end in usable}
     palette = infer_palette(usable, result) if phase_assigned else None
+    if palette is None:
+        for view, layout, end in usable:
+            for col in range(layout.first_col, end + 1):
+                for name, side, row in layout.tracks:
+                    cell = view.cell(row, col)
+                    if not clean(cell.value):
+                        result.report_cells[(view.ws.title, cell.coordinate)] = dict(
+                            sibling=name, side=side, column=col, row=row, current='',
+                            blank=True, anchor=False, alternatives=())
     # A VP configuration may carry the same relationship map, so the
     # generator/CLI can use a single configuration file.
     if cousin_constraints is None and (vp_config is not None or vp_engine is not None):
@@ -2007,6 +2059,7 @@ def check_open_workbook(wb, *, source_name="<open workbook>", name_col=None,
         cousin_constraints = getattr(getattr(vp_engine, "_cfg", None),
                                      "COUSIN_CONSTRAINTS", None)
     constraints = normalize_cousin_constraints(cousin_constraints, reference.names, palette)
+    result.report_metadata['evidence']['cousins'] = bool(constraints)
     if constraints:
         result.notes.append("Cousin pedigree constraints (positive MATCH/FIR only; "
                             "screening >= {} cM and >= {} SNPs; no match is unknown):".format(
@@ -2021,7 +2074,7 @@ def check_open_workbook(wb, *, source_name="<open workbook>", name_col=None,
             result.notes.append("No named palette; cousin assignments cannot be evaluated yet.")
     # Original raw DNA files are optional. A loaded engine can be supplied
     # directly by Visual Phaser, avoiding a second engine import.
-    if dna_dir is not None or (vp_config is not None and raw_genotypes is None and raw_snps is None):
+    if dna_dir is not None or (vp_config is not None and not config_only and raw_genotypes is None and raw_snps is None):
         try:
             from .vp_checker_inputs import load_engine, load_genotypes
         except ImportError:
@@ -2030,6 +2083,8 @@ def check_open_workbook(wb, *, source_name="<open workbook>", name_col=None,
         raw_genotypes, missing = load_genotypes(
             vp_engine, dna_dir if dna_dir is not None else vp_engine.FILES_PATH,
             reference.names, constraints)
+        result.report_metadata['evidence'].update(raw_genotypes=True,
+            dna_dir=str(Path(dna_dir if dna_dir is not None else vp_engine.FILES_PATH).resolve()))
         result.notes.append("Original DNA files loaded via Visual Phaser (no intermediate XLSX).")
         if missing:
             result.notes.append("No original DNA file for cousins {}; using saved comparisons if present.".format(
@@ -2041,7 +2096,7 @@ def check_open_workbook(wb, *, source_name="<open workbook>", name_col=None,
                                 else list(records)) for name, records in raw_genotypes.items()}
     cousin_scanner = None
     scanned_pairs = set()
-    if (refine and palette is not None) or evaluate_hypotheses:
+    if ((refine or plan_suggestions) and palette is not None) or evaluate_hypotheses:
         try:
             from .workbook_refinement import plan_sheet, TransitionPrior, evaluate_correction_hypotheses
         except ImportError:
@@ -2220,14 +2275,17 @@ def check_open_workbook(wb, *, source_name="<open workbook>", name_col=None,
                 if partial_cols:
                     result.notes.append("    {} / {} partial interval cores: {}".format(
                         pair[0], pair[1], ", ".join(partial_cols)))
-        if refine and states is not None:
-            result.refinement_edits.extend(plan_sheet(
+        if (refine or plan_suggestions) and states is not None:
+            planned = plan_sheet(
                 view, layout, end, palette, cores, tables if check_tables else PairTables(), markers, states, result,
                 prior, cousin_evidence=cousin_evidence, relative_evidence=relative_evidence, allow_fills=not map_review and not any(
                     issue.code in {"LAYOUT_FALLBACK", "SIBLING_SET_MISMATCH",
                                    "SIBLING_LABEL_MISMATCH", "VERTICAL_PHASE_MERGE",
                                    "PALETTE_LOW_CONFIDENCE", "COUSIN_TABLE_INPUT"}
-                    and issue.sheet in ("",ws.title) for issue in result.issues)))
+                    and issue.sheet in ("",ws.title) for issue in result.issues))
+            result.completion_suggestions.extend(planned)
+            if refine:
+                result.refinement_edits.extend(planned)
         if evaluate_hypotheses:
             evaluate_correction_hypotheses(
                 view,layout,palette,cores,tables if check_tables else PairTables(),markers,states or {},
@@ -2244,7 +2302,7 @@ def check_open_workbook(wb, *, source_name="<open workbook>", name_col=None,
 
 def write_snp_map(path, maps):
     """Export the mapped cores for inspection or subsequent manual overrides."""
-    with Path(path).open("w", encoding="utf-8", newline="") as stream:
+    with Path(path).open("x", encoding="utf-8", newline="") as stream:
         writer = csv.writer(stream)
         writer.writerow(("chromosome", "column", "start_bp", "end_bp"))
         for chrom, cores in sorted(maps.items()):
@@ -2252,16 +2310,22 @@ def write_snp_map(path, maps):
                 writer.writerow((chrom, get_column_letter(c.column), c.start, c.end))
 
 
-def format_check_report(result, format="text"):
+def format_check_report(result, format="legacy-text"):
     """Legacy text remains supported; Markdown is the default CLI report."""
-    if format == "markdown":
+    if format in ("markdown", "text"):
+        try:
+            from .checker_report import render_report
+        except ImportError:
+            from checker_report import render_report
+        return render_report(result, plain=format == 'text')
+    if format == "legacy-markdown":
         try:
             from .workbook_refinement import format_markdown_report
         except ImportError:
             from workbook_refinement import format_markdown_report
         return format_markdown_report(result)
-    if format != "text":
-        raise ValueError("Report format must be text or markdown")
+    if format != "legacy-text":
+        raise ValueError("Report format must be markdown, text, legacy-markdown or legacy-text")
     lines=list(result.lines())
     if result.correction_reviews:
         lines.extend(["", "CORRECTION HYPOTHESES (review only)", "-"*78])
@@ -2281,10 +2345,26 @@ def format_check_report(result, format="text"):
 
 def write_check_report(result, log="check_result.md", stream=None, format=None):
     """Explicit report step; auto-detect Markdown by .md suffix."""
+    target = None
+    if log is not None:
+        try:
+            from .checker_options import collide, unique_path
+        except ImportError:
+            from checker_options import collide, unique_path
+        target = Path(log).resolve()
+        sources = [result.report_metadata.get('source'), result.report_metadata.get('output')]
+        sources += [result.report_metadata.get('evidence', {}).get(key)
+                    for key in ('raw_snps', 'vp_config')]
+        if any(collide(target, source) for source in sources if source and not str(source).startswith('<')):
+            raise ValueError('Report must not overwrite a workbook or evidence input')
+        target = unique_path(target)
+        result.report_metadata['report'] = str(target)
     format = format or ("markdown" if log is not None and Path(log).suffix.lower()==".md" else "text")
     report = format_check_report(result,format)
-    if log is not None:
-        Path(log).write_text(report, encoding="utf-8")
+    if target is not None:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with target.open('x', encoding='utf-8', newline='\n') as output:
+            output.write(report)
     if stream is not None:
         try:
             stream.write(report)
@@ -2294,7 +2374,8 @@ def write_check_report(result, log="check_result.md", stream=None, format=None):
     return report
 
 
-def main(argv=None):
+def build_parser():
+    """Shared CLI grammar; constructing it never executes a VP config."""
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter,
                                      epilog="Exit codes: 0=no errors; 1=inconsistencies (or warnings with "
@@ -2302,7 +2383,7 @@ def main(argv=None):
     parser.add_argument("--input", required=True, type=Path, help="Visual Phaser XLSX workbook")
     parser.add_argument("--log", "--report", dest="log", default=Path("check_result.md"), type=Path,
                         help="Output report (default Markdown; .log/.txt retain plain text)")
-    parser.add_argument("--report-format", choices=("markdown","text"), help="Override format inferred from report filename")
+    parser.add_argument("--report-format", choices=("markdown","text","legacy-text","legacy-markdown"), help="Override format inferred from report filename")
     parser.add_argument("--no-hypotheses", action="store_true", help="Skip review-only local correction search")
     parser.add_argument("--output", type=Path, help="New refined workbook (default: INPUT_refined.xlsx)")
     parser.add_argument("--check-only", action="store_true", help="Report only; do not create a workbook")
@@ -2342,48 +2423,26 @@ def main(argv=None):
                         help="Maximum gap between successive conflicting SNPs in a cluster")
     parser.add_argument("--snp-min-cluster", type=int, default=3,
                         help="Minimum conflicting SNPs in a cluster for an error")
-    args = parser.parse_args(argv)
-    if args.raw_snps and args.dna_dir:
-        parser.error("Choose --dna-dir or --raw-snps, not both")
-    if not math.isfinite(args.cousin_min_cm) or args.cousin_min_cm < 0 or args.cousin_min_snps < 1:
-        parser.error("Invalid cousin cM/SNP thresholds")
-    inputs = (args.input, args.raw_snps, args.snp_map, args.vp_config,
-              args.cousin_constraints, args.refine_bherer_map)
-    for output_path in (args.log, args.write_snp_map):
-        if output_path and (any(output_path.resolve() == p.resolve() for p in inputs if p)
-                            or (output_path.exists() and "_raw_dna" in output_path.name.casefold())):
-            parser.error("Report/map output must not overwrite an input file")
-    refine = not args.check_only and not args.unphased
-    if args.output and not refine:
-        parser.error("--output requires phased refinement (not --check-only/--unphased)")
-    output = args.output
-    if refine and output is None:
-        output = args.input.with_name(args.input.stem + "_refined.xlsx")
-        counter = 2
-        while output.exists():
-            output = args.input.with_name(args.input.stem + "_refined_{}.xlsx".format(counter))
-            counter += 1
-    if output is not None:
-        if any(output.resolve() == p.resolve() for p in
-               (*inputs, args.log,args.write_snp_map) if p):
-            parser.error("--output must be separate from inputs and reports")
-        if output.exists() or output.suffix.lower() != ".xlsx":
-            parser.error("--output must be a new .xlsx file")
-    if min(args.rp_group_bp, args.segment_join_bp, args.rp_pad_bp) < 0:
-        parser.error("numeric RP tolerances cannot be negative")
-    if args.write_snp_map and any(args.write_snp_map.resolve() == p.resolve()
-                                  for p in (args.input,args.log,args.raw_snps,args.snp_map) if p):
-        parser.error("--write-snp-map must not overwrite the inputs or log")
-    if args.snp_cluster_bp < 1 or args.snp_min_cluster < 2:
-        parser.error("invalid SNP cluster settings")
-    if any(args.log.resolve() == p.resolve() for p in (args.raw_snps, args.snp_map) if p):
-        parser.error("--log must not overwrite raw SNP input or map")
-    if args.input.resolve() == args.log.resolve():
-        parser.error("--log must not overwrite --input")
-    if (args.stride < 2 or args.digit_width <= 0 or
-            any(v is not None and v < 1 for v in (args.rp_row, args.first_sibling_row, args.siblings))):
-        parser.error("invalid layout option")
+    parser.add_argument("--config-only", action="store_true",
+                        help="Use trusted VP config parameters/relationships without implicitly loading original DNA")
+    parser.add_argument("--run-id", help=argparse.SUPPRESS)
+    return parser
+
+
+def main(argv=None):
+    parser = build_parser()
     try:
+        from .checker_options import validate_arguments, prepare_output_directories
+    except ImportError:
+        from checker_options import validate_arguments, prepare_output_directories
+    args = parser.parse_args(argv)
+    try:
+        args = validate_arguments(args)
+    except ValueError as error:
+        parser.error(str(error))
+    refine, output = not args.check_only and not args.unphased, args.output
+    try:
+        prepare_output_directories(args)
         constraints = None
         if args.cousin_constraints:
             with args.cousin_constraints.open(encoding="utf-8-sig") as stream:
@@ -2403,25 +2462,30 @@ def main(argv=None):
             check_tables=not args.no_table_check, refine=refine,
             refinement_transition_mode=args.refine_transition_mode,
             refinement_bherer_map=args.refine_bherer_map,
-            evaluate_hypotheses=not args.no_hypotheses)
+            evaluate_hypotheses=not args.no_hypotheses, plan_suggestions=not args.unphased, config_only=args.config_only)
         if refine:
             try:
                 from .workbook_refinement import write_refined_copy
             except ImportError:
                 from workbook_refinement import write_refined_copy
             write_refined_copy(args.input, output, result.refinement_edits)
+            result.report_metadata.update(output=str(output.resolve()), operation='refined copy',
+                                          applied_fills=len(result.refinement_edits))
             result.notes.extend(["", "REFINEMENT OUTPUT: {}".format(output),
                 "{} provisional blank-cell fills; existing assignments and RP columns unchanged.".format(len(result.refinement_edits))])
         if args.write_snp_map:
             write_snp_map(args.write_snp_map, result.snp_maps)
         report_format=args.report_format or ("markdown" if args.log.suffix.lower()==".md" else "text")
+        result.report_metadata["report"] = str(args.log.resolve())
+        if args.run_id:
+            result.report_metadata['run_id'] = args.run_id
         report=format_check_report(result,report_format)
         exit_code = int(bool(result.errors or (args.strict and result.warnings)))
     except Exception as exc:
         report = "ERROR: {}: {}\n".format(type(exc).__name__, exc)
         exit_code = 2
     try:
-        with args.log.open("w", encoding="utf-8", newline="\n") as stream:
+        with args.log.open("x", encoding="utf-8", newline="\n") as stream:
             stream.write(report)
     except OSError as exc:
         print("Cannot write log: {}".format(exc), file=sys.stderr)

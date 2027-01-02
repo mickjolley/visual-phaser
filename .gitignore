@@ -10,3 +10,4 @@ setup.*
 *.ps1
 /local-output/
 /.pytest-tmp/
+VP_Checker_Config*.json
