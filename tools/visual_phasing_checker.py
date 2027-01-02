@@ -134,6 +134,7 @@ class CheckResult:
     report_cells: dict = field(default_factory=dict)
     report_metadata: dict = field(default_factory=dict)
     ignored_boundaries: list = field(default_factory=list)
+    comparison_sheets: list = field(default_factory=list)
 
     def add(self, level, code, sheet, location, message, **evidence):
         self.issues.append(Issue(level, code, sheet, location, message, evidence))
@@ -1914,7 +1915,7 @@ def check_open_workbook(wb, *, source_name="<open workbook>", name_col=None,
                         rp_axis="auto", phase_assigned=True, check_tables=True, refine=False,
                         refinement_transition_mode="bherer_sex_specific",
                         refinement_bherer_map=None, evaluate_hypotheses=None,
-                        plan_suggestions=False, config_only=False):
+                        plan_suggestions=False, config_only=False, comparison_workbooks=False):
     """Core API for Visual Phaser and the CLI. Returns CheckResult.
 
     The caller owns wb and all genotype inputs. No save, close, printing, or
@@ -1931,9 +1932,13 @@ def check_open_workbook(wb, *, source_name="<open workbook>", name_col=None,
     raw_genotypes accepts the generator's cache (including cousins).
     evaluate_hypotheses defaults to refine for API compatibility. It adds
     review-only correction rankings, including for unassigned workbooks.
+    comparison_workbooks additionally collects data-only chromosome export
+    plans using hard black-anchor constraints; publication is a separate step.
     """
     if evaluate_hypotheses is None:
         evaluate_hypotheses = refine
+    if comparison_workbooks and not phase_assigned:
+        raise ValueError('Comparison workbooks require an assigned phase workbook')
     if sum(x is not None for x in (raw_snps, raw_genotypes, dna_dir)) > 1:
         raise ValueError("Choose one of raw_snps, raw_genotypes or dna_dir")
     if vp_config is not None and vp_engine is not None:
@@ -2096,7 +2101,7 @@ def check_open_workbook(wb, *, source_name="<open workbook>", name_col=None,
                                 else list(records)) for name, records in raw_genotypes.items()}
     cousin_scanner = None
     scanned_pairs = set()
-    if ((refine or plan_suggestions) and palette is not None) or evaluate_hypotheses:
+    if ((refine or plan_suggestions) and palette is not None) or evaluate_hypotheses or comparison_workbooks:
         try:
             from .workbook_refinement import plan_sheet, TransitionPrior, evaluate_correction_hypotheses
         except ImportError:
@@ -2294,6 +2299,15 @@ def check_open_workbook(wb, *, source_name="<open workbook>", name_col=None,
                                    "VERTICAL_PHASE_MERGE","PALETTE_LOW_CONFIDENCE"}
                     and issue.sheet in ("",ws.title) for issue in result.issues),
                 cousin_evidence=cousin_evidence,relative_evidence=relative_evidence)
+        if comparison_workbooks:
+            try:
+                from .checker_comparison import plan_comparison
+            except ImportError:
+                from checker_comparison import plan_comparison
+            result.comparison_sheets.append(plan_comparison(
+                view,layout,end,palette,cores,tables if check_tables else PairTables(),
+                markers,states or {},result,prior,coordinate_review=map_review,
+                cousin_evidence=cousin_evidence,relative_evidence=relative_evidence))
     if has_raw:
         result.notes.append("Raw input coverage: {} of {} autosomes contain raw records.".format(
             sum(bool(raw_counts[c]) for c in available), len(available)))
@@ -2386,7 +2400,9 @@ def build_parser():
     parser.add_argument("--report-format", choices=("markdown","text","legacy-text","legacy-markdown"), help="Override format inferred from report filename")
     parser.add_argument("--no-hypotheses", action="store_true", help="Skip review-only local correction search")
     parser.add_argument("--output", type=Path, help="New refined workbook (default: INPUT_refined.xlsx)")
-    parser.add_argument("--check-only", action="store_true", help="Report only; do not create a workbook")
+    parser.add_argument("--comparison-workbooks", action="store_true",
+                        help="Export one review XLSX per chromosome, with aligned anchor-preserving alternative tabs")
+    parser.add_argument("--check-only", action="store_true", help="Do not create a refined copy; optional comparison exports still allowed")
     parser.add_argument("--refine-transition-mode", choices=("fixed","bherer_sex_average","bherer_sex_specific"),
                         default="bherer_sex_specific", help="Transition model for named refinement")
     parser.add_argument("--refine-bherer-map", type=Path, help="Override shipped Bhérer map archive")
@@ -2462,7 +2478,8 @@ def main(argv=None):
             check_tables=not args.no_table_check, refine=refine,
             refinement_transition_mode=args.refine_transition_mode,
             refinement_bherer_map=args.refine_bherer_map,
-            evaluate_hypotheses=not args.no_hypotheses, plan_suggestions=not args.unphased, config_only=args.config_only)
+            evaluate_hypotheses=not args.no_hypotheses, plan_suggestions=not args.unphased, config_only=args.config_only,
+            comparison_workbooks=args.comparison_workbooks)
         if refine:
             try:
                 from .workbook_refinement import write_refined_copy
@@ -2479,6 +2496,16 @@ def main(argv=None):
         result.report_metadata["report"] = str(args.log.resolve())
         if args.run_id:
             result.report_metadata['run_id'] = args.run_id
+        if args.comparison_workbooks:
+            try:
+                from .checker_comparison import write_comparison_workbooks
+                from .checker_options import comparison_directory
+            except ImportError:
+                from checker_comparison import write_comparison_workbooks
+                from checker_options import comparison_directory
+            paths = write_comparison_workbooks(result, comparison_directory(args.log))
+            result.report_metadata['comparison_workbooks'] = [str(p) for p in paths]
+            result.notes.extend(['', 'COMPARISON WORKBOOKS:'] + [str(p) for p in paths])
         report=format_check_report(result,report_format)
         exit_code = int(bool(result.errors or (args.strict and result.warnings)))
     except Exception as exc:

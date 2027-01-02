@@ -2,7 +2,7 @@
 
 **Technical description and user guide**  
 Companion module: `visual_phasing_checker.py`  
-Revision: prioritized reports and checker GUI, 1 January 2027
+Revision: chromosome comparison exports, 2 January 2027
 Related project: [Visual Phaser — mickjolley/visual-phaser](https://github.com/mickjolley/visual-phaser)
 
 ## Quick start: checker GUI
@@ -28,11 +28,69 @@ receive numeric suffixes on repeated runs. A custom workbook filename must be
 new. Input/output aliases, including Windows case variants and hard links, are
 checked; reports, maps, workbooks and all inputs must have distinct paths.
 
-Choose **Check only / report only** for completion suggestions without any XLSX
-write. **Newly generated unassigned workbook** corresponds to `--unphased` and
-also produces no XLSX. Numeric, image and hypothesis checks can be selected
-independently. `--no-hypotheses` skips the local correction search; it does not
-disable the established conservative completion planner.
+Choose **Check only / report only** for completion suggestions without a refined
+copy. Optional chromosome comparison exports can still create review XLSX files
+in this mode. **Newly generated unassigned workbook** corresponds to `--unphased`
+and produces no XLSX. Numeric, image and hypothesis checks can be selected
+independently. `--no-hypotheses` skips the report's local correction search; it
+does not disable the conservative completion planner or a selected comparison
+export's separate, anchor-constrained search.
+
+### Aligned chromosome comparison workbooks
+
+On **Operation**, select **Export aligned alternative tabs (one XLSX per
+chromosome)**. It is off by default and saved in profiles as
+`comparison_workbooks`. The option is available for assigned workbooks, including
+**Check only / report only**; it is cleared/disabled for newly generated
+unassigned workbooks.
+
+For a report named `check_result.md`, the checker creates a new sibling directory
+`check_result_comparisons`, containing `Chr1_anchor_constrained_tabs.xlsx`, etc.,
+one file per readable autosomal phase sheet. Existing report/export paths get a
+new numeric suffix; prior workbooks are never overwritten. Completed paths appear
+in the report and GUI output preview/results. **Open output folder** opens the
+report folder, which contains this subdirectory. A manifest is published only
+after all comparison workbooks are written; failed/cancelled partial outputs are
+not offered as completed results.
+
+Each workbook contains **Current ChrN**, a linked **Alternatives** index, one tab
+per tested local family optimum, and a **Locked anchors** inventory. Current and
+alternative tabs use two rows per person with the same row heights, Calibri 11,
+75% zoom, frozen panes and shared schematic sub-block grid. Unchanged rows merge
+across that grid, so an internal RP can be displayed while other blocks stay
+aligned for blink comparison. Proposed changes use red labels and borders;
+validated black labels retain their text and assignments. Scores, raw-call,
+MATCH/FIR, cousin and sensitivity metrics appear below each alternative matrix.
+
+Black labels are **hard constraints in this export**, including every interval
+of a proposed internal-switch path. This differs from the ordinary diagnostic
+search, which can flag that an anchor would need independent review. The export
+uses the existing evaluator, evidence, transition priors and bounded 0/1/2
+internal-track-change search. It evaluates all mapped blocks and includes
+worse-scoring comparisons, clearly labeled. One representative of each family's
+equally scoring paths is displayed; the tie count remains visible. H0 means
+retain/best completion when cells are blank, and proposed completions remain
+review-only.
+
+Each alternative changes **one block**, holding its neighboring mapped workbook
+assignments fixed. These are competing local scenarios, not a jointly optimized
+chromosome, and should not be combined without another joint check. Font color
+does not reverify known-relative evidence or Q-Scores. Missing evidence, map
+uncertainty and omitted grid cuts remain explicit; scores are not probabilities.
+The search supports 2–6 siblings. If mapping, palette/layout, trusted text/fills
+or sibling count prevents safe comparison, the chromosome file retains its
+current matrix and explains why alternatives were skipped.
+
+CLI equivalent:
+
+```cmd
+python tools/visual_phasing_checker.py --input "family.xlsx" --check-only --comparison-workbooks --report "review.md"
+```
+
+Library users can call `check_workbook(..., comparison_workbooks=True)` to collect
+`result.comparison_sheets` in memory without writing files, then explicitly call
+`tools.checker_comparison.write_comparison_workbooks(result, new_directory)`.
+This option never changes source assignments or the normal report hypotheses.
 
 Optional evidence choices are original files from a selected VP config, an
 explicit original-DNA directory, or a legacy raw-genotype XLSX. A missing
@@ -74,9 +132,10 @@ methods have `# generated method, don't edit` and the template's indentation and
 blank-line conventions. Keep business logic outside those methods; do not run an
 autoformatter over them. No app/frame/subprocess starts at import time.
 
-**Manual Boa Designer round-trip remains pending.** Native wx construction and
-static source checks do not establish designer compatibility. On the user's
-patched Windows Boa installation:
+The user verified the original frame in Boa Designer. **The new comparison
+checkbox still needs a manual Designer round-trip.** Native wx construction and
+static source checks do not establish compatibility of this added control. On
+the user's patched Windows Boa installation:
 
 1. Open `VP_Checker_GUI.py` in Frame Designer. Inspect all five pages, parents,
    menus, sizers, Run/Stop controls and labels at the normal Windows scaling.
@@ -89,6 +148,10 @@ patched Windows Boa installation:
    opening, paths with spaces/non-ASCII characters, profile round trip, Stop,
    close during execution and rerun. Open the refined XLSX in Excel/Calc and
    visually verify images, styles, unchanged populated cells and RP positions.
+5. Select comparison exports, save/reload a profile, and run report-only mode.
+   Open a chromosome XLSX in Excel/Calc; blink between current/alternative tabs,
+   inspect internal-switch sub-blocks and metrics, and confirm black anchors stay
+   fixed. Confirm the new checkbox remains editable in Designer after saving.
 
 ### Prioritized reporting and library integration
 

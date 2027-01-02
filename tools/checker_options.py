@@ -47,6 +47,20 @@ def unique_path(path):
     return candidate
 
 
+def comparison_directory(report):
+    report = Path(report)
+    return report.with_name(report.stem + '_comparisons')
+
+
+def unique_comparison_report(report):
+    original, index = Path(report), 2
+    report = original
+    while report.exists() or comparison_directory(report).exists():
+        report = original.with_name('{}_{}{}'.format(original.stem, index, original.suffix))
+        index += 1
+    return report
+
+
 def validate_arguments(args, *, base=None, check_inputs=True):
     """Resolve one run snapshot; do not execute configs or create files."""
     args = argparse.Namespace(**vars(args))
@@ -85,6 +99,8 @@ def validate_arguments(args, *, base=None, check_inputs=True):
     refine = not args.check_only and not args.unphased
     if args.output and not refine:
         raise ValueError('--output requires phased refinement (not --check-only/--unphased)')
+    if args.comparison_workbooks and args.unphased:
+        raise ValueError('Comparison workbooks require assigned phase tracks (not --unphased)')
     if refine and args.output is None:
         args.output = unique_path(args.input.with_name(args.input.stem + '_refined.xlsx'))
     if args.output and (args.output.exists() or args.output.suffix.lower() != '.xlsx'):
@@ -101,6 +117,8 @@ def validate_arguments(args, *, base=None, check_inputs=True):
         raise ValueError('SNP map output must be a new file')
     if args.log.exists():
         args.log = unique_path(args.log)
+    if args.comparison_workbooks:
+        args.log = unique_comparison_report(args.log)
     # Uniquifying reports must not introduce a new collision with another output.
     if any(collide(args.log, p) for p in (args.output, args.write_snp_map) if p):
         raise ValueError('Resolved report path collides with another output')

@@ -238,6 +238,9 @@ def render_report(result, plain=False):
              'Scores and margins are not probabilities. A contradiction under trusted inputs still requires verification of those inputs.', '']
     if meta.get('run_id'):
         lines.extend(['Run ID: ' + _t(meta['run_id']), ''])
+    if meta.get('comparison_workbooks'):
+        lines.extend(['**Chromosome comparison workbooks:**'] +
+                     ['- ' + _t(path) for path in meta['comparison_workbooks']] + [''])
     sections = [('correct', '1. Correct these first'), ('missing', '2. Fill missing information'),
                 ('rp', '3. Suggested RP placement refinements')]
     for category, title in sections:

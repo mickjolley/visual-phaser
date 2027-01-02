@@ -27,7 +27,18 @@ def test_frame_constructs_and_control_options_match_parser(tmp_path):
         assert opts.input == source and opts.output != source
         assert opts.refine_transition_mode == defaults()['refine_transition_mode']
         assert not frame.stopButton.IsEnabled() and not frame.openReportButton.IsEnabled()
+        assert not frame.comparisonCheck.GetValue()
+        frame.comparisonCheck.SetValue(True)
+        assert frame._read_options().resolved().comparison_workbooks
+        assert len(frame.comparisonCheck.GetToolTipText().splitlines()) >= 3
+        frame._refresh_paths()
+        assert 'Chromosome comparisons:' in frame.pathsText.GetValue()
+        frame.operationChoice.SetSelection(2)
+        frame._refresh_paths()
+        assert not frame.comparisonCheck.IsEnabled() and not frame.comparisonCheck.GetValue()
         frame.operationChoice.SetSelection(1)
+        frame._refresh_paths()
+        assert frame.comparisonCheck.IsEnabled()
         assert frame._read_options().resolved().output is None
         frame.configText.SetValue(str(tmp_path / 'trusted.py'))
         assert frame._read_options().values['config_only'] is True

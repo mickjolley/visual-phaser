@@ -67,8 +67,10 @@ local artifacts, not test fixtures or proposed source-control additions.
 
 ## Remaining manual verification
 
-Native wx construction and structural/ID/whitespace tests passed. **Actual Boa
-Designer round-trip and a visible interactive Windows run are pending.** The
+Native wx construction and structural/ID/whitespace tests passed. The user
+confirmed the original frame works in Designer. **The new comparison checkbox
+needs another Boa Designer round-trip; a visible interactive Windows run remains
+manual.** The
 precise steps are in [the user guide](visual_phasing_checker.md#profiles-and-maintenance):
 open all five pages in the user's patched Boa Designer; save unchanged and inspect
 the diff; make/save one harmless control edit; run the frame; then verify live
@@ -90,6 +92,7 @@ python VP_Checker_GUI.py
 | `tools/visual_phasing_checker.py`, `tools/workbook_refinement.py` | Structured report evidence, planning/write separation, shared CLI grammar, safe publication and clearer fill diagnostics; inference algorithms retained |
 | `tools/checker_report.py` | Pure prioritized presentation, action grouping and hypothesis filtering |
 | `tools/checker_options.py` | Shared defaults, validation, argv and versioned profiles |
+| `tools/checker_comparison.py`, `tests/test_checker_comparison.py` | Hard-anchor chromosome export plans, aligned XLSX tabs, metrics and preservation/publication tests |
 | `VP_Checker_GUI.py`, `VP_Checker_Controller.py` | Static Boa frame and reusable headless lifecycle |
 | `tests/test_checker_report.py`, `tests/test_checker_options.py`, `tests/test_checker_controller.py`, `tests/test_checker_gui.py` | New regression, option, lifecycle, source-structure and native wx tests |
 | `tests/test_correction_hypotheses.py` | Existing legacy-summary assertions explicitly select the retained legacy renderer |
@@ -102,3 +105,37 @@ Suggested commit message, when requested:
 ```text
 feat: prioritize checker reports and add Boa-compatible checker GUI
 ```
+
+## Optional chromosome comparison exports (2 January 2027)
+
+`--comparison-workbooks` / the Operation checkbox plans a separate constrained
+search with `CorrectionHypothesisEvaluator.evaluate(..., lock_anchors=True)`.
+The default diagnostic search retains its prior behavior. Both constant-state
+families and every internal DP state exclude black-anchor changes. Rendering and
+publication live in `tools/checker_comparison.py`; `CheckResult.comparison_sheets`
+is data-only until explicit publication. Profiles share the CLI flag/default.
+The existing process-control and RunLog algorithms are unchanged.
+
+Each readable autosome gets a current matrix and local alternatives, including
+worse-scoring comparisons, on an identical schematic display grid with metrics
+below. There is no added global phasing algorithm. Unsafe layout/palette/text or
+unavailable mapping yields a current-only file with reasons. A fresh export
+directory and final run-ID manifest prevent previous/partial outputs being
+advertised by the GUI. Source inputs, refined-copy policy and RP labels remain
+unchanged. The original hand-produced Chr7 comparison remains separate in
+`local-output`; production exports do not depend on those scratch scripts.
+
+Validation for this addition: **350 passed, 1 skipped** using
+`python -m pytest -q tests -rs -p no:cacheprovider
+--basetemp=local-output/pytest-chromosome-comparisons-suite`. The existing private
+Bhérer raw/map regression is the skip. Pyright: **73 files, 0 errors, 0 warnings**.
+The native wx smoke and static Boa ID/generated-method checks passed; the added
+control's manual Designer save/reopen remains outstanding.
+
+The original-DNA/report-only CLI integration generated **22 valid chromosome
+workbooks**. Serialized files were reopened and checked for identical matrix
+dimensions/typography and preservation of every listed black anchor. Chr7 has
+28 alternative tabs and 34 locked anchors, matching the prior bespoke review.
+The source SHA-256 remains unchanged. Findings returned the expected exit 1;
+there was no processing failure. Private outputs and the validation receipt are
+under `local-output/comparison-live-validation/`, including `validation.json`.

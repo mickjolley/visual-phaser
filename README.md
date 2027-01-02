@@ -3,6 +3,9 @@
 [Workbook checker GUI and prioritized reports](tools/visual_phasing_checker.md):
 run `python VP_Checker_GUI.py`, select a previously generated XLSX workbook,
 and check/refine a separate copy. Original DNA and known-cousin inputs are optional.
+The optional **Export aligned alternative tabs** checkbox creates one review XLSX
+per chromosome, with matching current/alternative layouts, metrics below, and
+black-label anchors preserved. It also works without creating a refined copy.
 
 `pyrightconfig.json` keeps Pylance/Pyright basic type checking enabled for the
 application, tools, and tests. Generated files and scratch scripts in

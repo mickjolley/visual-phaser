@@ -784,11 +784,16 @@ class CorrectionHypothesisEvaluator:
             observations.append(counts)
         return components,observations,changed.sum(axis=1),confidences
 
-    def evaluate(self,core,reasons):
+    def evaluate(self,core,reasons, *, lock_anchors=False):
         current=self.current(core.column)
         rows=self._markers(core.start,core.end)
         intervals,omitted=self.candidate_grid(core,current,rows)
         components,observations,changes,confidence=self._emissions(core,current,intervals)
+        allowed=np.ones(len(self.bits),dtype=bool)
+        if lock_anchors:
+            if any(c and k < 0 for c,k in zip(confidence,current)):
+                raise ValueError('Black-font assignment is not a recognized named state')
+            allowed=np.all((self.bits==np.asarray(current)) | ~np.asarray(confidence),axis=1)
         left,ldetails,ltext=self._neighbor(core,-1)
         right,rdetails,rtext=self._neighbor(core,1)
         weights=[self._weights(core.chromosome,(a+b)//2,(c+d)//2)
@@ -804,6 +809,7 @@ class CorrectionHypothesisEvaluator:
         sensitivity={}
         for label,mask in [('H0 Retain / complete',changes==0),('H1 Change one assignment',changes==1),
                            ('H2 Change multiple assignments',changes>=2)]:
+            mask=mask & allowed
             if not mask.any():
                 continue
             score=float(constant[mask].min())
@@ -811,7 +817,6 @@ class CorrectionHypothesisEvaluator:
             paths=tuple((int(s),)*len(intervals) for s in finalists[:3])
             families[label]=(score,len(finalists),paths)
             sensitivity[label]=float(constant_weak[mask].min())
-        allowed=np.ones(len(self.bits),dtype=bool)
         if len(intervals)>1:
             full_dp=_count_dp_paths(full,allowed,left_full,right_full,weights)
             weak_dp=_count_dp_paths(weak,allowed,left[2],right[2],[(1.,1.)]*len(weights))

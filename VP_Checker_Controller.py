@@ -8,9 +8,10 @@ import sys
 import threading
 import time
 import uuid
+import json
 from typing import Any, Dict, Optional
 
-from tools.checker_options import CheckerRunOptions, values_to_argv
+from tools.checker_options import CheckerRunOptions, values_to_argv, comparison_directory
 from vp_process_control import stop_process_tree
 from vp_run_log import RunLog
 
@@ -26,6 +27,7 @@ class RunSpec:
     workbook: Optional[Path]
     snp_map: Optional[Path]
     run_id: str
+    comparison_dir: Optional[Path] = None
 
 
 @dataclass(frozen=True)
@@ -39,13 +41,34 @@ class RunResult:
     log: Optional[Path] = None
     filled_cells: Optional[int] = None
     error: str = ''
+    comparisons: tuple = ()
 
 
 def prepare_run(options):
     args = options.resolved()
     args.run_id = uuid.uuid4().hex
     return RunSpec(tuple([sys.executable, '-u', str(ROOT / 'tools' / 'visual_phasing_checker.py')] +
-                         values_to_argv(vars(args))), ROOT, args.log, args.output, args.write_snp_map, args.run_id)
+                         values_to_argv(vars(args))), ROOT, args.log, args.output, args.write_snp_map, args.run_id,
+                   comparison_directory(args.log) if args.comparison_workbooks else None)
+
+
+def confirmed_comparisons(spec):
+    if spec.comparison_dir is None:
+        return ()
+    with (spec.comparison_dir / 'manifest.json').open(encoding='utf-8') as stream:
+        manifest = json.load(stream)
+    if not isinstance(manifest, dict):
+        raise ValueError('Invalid comparison workbook manifest')
+    names = manifest.get('workbooks')
+    if manifest.get('run_id') != spec.run_id or not isinstance(names, list):
+        raise ValueError('Comparison manifest does not belong to the current run')
+    if len(names) != len(set(names)) or any(not isinstance(n, str) or not re.fullmatch(
+            r'Chr(?:[1-9]|1\d|2[0-2])_anchor_constrained_tabs\.xlsx', n) for n in names):
+        raise ValueError('Invalid comparison workbook manifest')
+    paths = tuple(spec.comparison_dir / name for name in names)
+    if any(not path.is_file() for path in paths):
+        raise ValueError('Checker did not produce all comparison workbooks')
+    return paths
 
 
 def classify_exit(returncode, cancelled=False):
@@ -148,7 +171,14 @@ class CheckerRunner:
             except OSError as exc:
                 error = 'Cannot read current report: ' + str(exc)
                 status, report, workbook = 'failed', None, None
-        result = RunResult(token, status, code, spec, report, workbook, log.path if log else None, count, error)
+        comparisons = ()
+        if status in ('completed', 'findings'):
+            try:
+                comparisons = confirmed_comparisons(spec)
+            except (OSError, ValueError, TypeError) as exc:
+                status, report, workbook = 'failed', None, None
+                error = 'Cannot confirm current comparison outputs: ' + str(exc)
+        result = RunResult(token, status, code, spec, report, workbook, log.path if log else None, count, error, comparisons)
         with self._lock:
             if token == self.token:
                 self.result, self.running, self.process = result, False, None

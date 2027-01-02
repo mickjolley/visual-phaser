@@ -54,6 +54,45 @@ def test_real_cli_run_and_report_only(tmp_path):
     assert source.read_bytes() == original
 
 
+def test_real_cli_exports_comparisons_in_report_only_mode(tmp_path):
+    results = []
+    runner = controller.CheckerRunner()
+    spec = runner.start(selected(tmp_path, check_only=True, comparison_workbooks=True),
+                        lambda text: None, results.append)
+    assert runner.thread is not None
+    runner.thread.join(30)
+    assert not runner.running and len(results) == 1
+    result = results[0]
+    assert result.status in ('completed', 'findings'), result.error
+    assert result.report is not None
+    assert result.workbook is None and result.comparisons
+    assert spec.comparison_dir == result.comparisons[0].parent
+    assert 'Chromosome comparison workbooks' in result.report.read_text(encoding='utf-8')
+    assert controller.confirmed_comparisons(spec) == result.comparisons
+    result.comparisons[0].unlink()
+    with pytest.raises(ValueError, match='all comparison'):
+        controller.confirmed_comparisons(spec)
+
+
+def test_unconfirmed_comparison_manifest_is_not_a_completed_result(tmp_path, monkeypatch):
+    def popen(command, **kwargs):
+        report = Path(command[command.index('--report')+1])
+        report.write_text('Run ID: '+command[command.index('--run-id')+1])
+        directory = controller.comparison_directory(report)
+        directory.mkdir()
+        (directory/'manifest.json').write_text('{"run_id":"old-run","workbooks":[]}')
+        return SimpleNamespace(stdout=io.StringIO(''), wait=lambda: 0)
+    monkeypatch.setattr(controller.subprocess, 'Popen', popen)
+    runner = controller.CheckerRunner()
+    results = []
+    runner.start(selected(tmp_path,check_only=True,comparison_workbooks=True), lambda text: None, results.append)
+    assert runner.thread is not None
+    runner.thread.join(5)
+    assert results[0].status == 'failed'
+    assert results[0].comparisons == () and results[0].report is None
+    assert 'current comparison outputs' in results[0].error
+
+
 @pytest.mark.parametrize('code,status', [(0, 'completed'), (1, 'findings'), (2, 'failed'), (-9, 'failed')])
 def test_exit_status_and_no_stale_failed_results(tmp_path, monkeypatch, code, status):
     options = selected(tmp_path)
